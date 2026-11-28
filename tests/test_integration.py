@@ -1,0 +1,158 @@
+"""End to end: set up in Home Assistant, add a room, run the loop."""
+
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+from custom_components.ai_thermostat.const import DOMAIN
+
+HOUSE = {
+    "nest_entity": "climate.nest",
+    "outdoor_sensor": "sensor.outdoor",
+    "idle_setpoint": 15.0,
+    "call_offset": 1.0,
+    "max_setpoint": 24.0,
+    "min_nest_interval": 5,
+}
+
+ROOM = {
+    "name": "Bedroom",
+    "temperature_sensor": "sensor.bedroom_temp",
+    "trvs": ["climate.bedroom_trv"],
+    "trv_external_temperature": ["number.bedroom_trv_external"],
+    "comfort_temp": 20.0,
+    "eco_temp": 16.0,
+    "windows": 1,
+    "external_doors": 0,
+    "nest_in_this_room": False,
+}
+
+
+def set_states(hass: HomeAssistant, bedroom: float = 17.0) -> None:
+    hass.states.async_set(
+        "climate.nest",
+        "heat",
+        {"current_temperature": 21.0, "temperature": 19.0, "hvac_action": "idle"},
+    )
+    hass.states.async_set("sensor.outdoor", "6.0")
+    hass.states.async_set("sensor.bedroom_temp", str(bedroom))
+    hass.states.async_set(
+        "climate.bedroom_trv", "heat", {"temperature": 18.0, "hvac_action": "idle"}
+    )
+    hass.states.async_set("number.bedroom_trv_external", "0")
+
+
+async def test_config_flow_creates_entry_and_room(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], HOUSE)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = result["result"]
+
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "room"), context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], ROOM)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert len(entry.subentries) == 1
+
+
+async def test_observe_only_then_control(hass: HomeAssistant) -> None:
+    set_states(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(data=ROOM, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Starts in observe-only mode: decides but changes nothing.
+    assert hass.states.get("switch.ai_smart_thermostat_ai_control").state == "off"
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
+    assert hass.states.get("sensor.bedroom_heating_heat_demand").state == "on"
+    # Replace the real services (loaded as dependencies) with recorders.
+    climate_calls = async_mock_service(hass, "climate", "set_temperature")
+    number_calls = async_mock_service(hass, "number", "set_value")
+    await entry.runtime_data.async_refresh()
+    assert climate_calls == [] and number_calls == []
+
+    await hass.services.async_call(
+        "switch",
+        "turn_on",
+        {"entity_id": "switch.ai_smart_thermostat_ai_control"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    targets = {_one(c.data["entity_id"]): c.data["temperature"] for c in climate_calls}
+    assert targets["climate.bedroom_trv"] == 20.0
+    # Bedroom needs heat, so the Nest is pushed above its own reading.
+    assert targets["climate.nest"] == 22.0
+    assert number_calls[0].data["value"] == 17.0
+
+
+async def test_comfort_number_changes_target(hass: HomeAssistant) -> None:
+    set_states(hass, bedroom=19.0)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(data=ROOM, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.bedroom_heating_comfort_temperature", "value": 21.5},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) == 21.5
+
+
+def _one(entity_id):
+    return entity_id[0] if isinstance(entity_id, list) else entity_id
+
+
+async def test_sudden_drop_holds_window_open(hass: HomeAssistant, freezer) -> None:
+    from datetime import timedelta
+
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    set_states(hass, bedroom=19.5)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(data=ROOM, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
+
+    hass.states.async_set("sensor.bedroom_temp", "19.0")  # -6 degC/h
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "window_open"
+
+    # Still held open on the next run even though the drop has stopped.
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "window_open"

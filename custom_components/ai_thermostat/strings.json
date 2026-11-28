@@ -1,0 +1,129 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "AI Smart Thermostat is already set up. Add rooms from its page instead."
+    },
+    "step": {
+      "user": {
+        "title": "Your heating",
+        "description": "Choose the thermostat that fires the boiler and where to read the outdoor temperature. The boiler flow and return sensors (from ebusd) are optional but make the learning more accurate.",
+        "data": {
+          "nest_entity": "Thermostat that controls the boiler",
+          "outdoor_sensor": "Outdoor temperature",
+          "flow_temp_sensor": "Boiler flow temperature",
+          "return_temp_sensor": "Boiler return temperature",
+          "idle_setpoint": "Thermostat setpoint when nothing needs heat",
+          "call_offset": "How far above its own reading to set the thermostat to call for heat",
+          "max_setpoint": "Highest setpoint ever sent to the thermostat",
+          "min_nest_interval": "Minimum minutes between thermostat changes"
+        },
+        "data_description": {
+          "call_offset": "Smaller keeps the boiler flow temperature lower, which is more efficient but heats more slowly."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tuning",
+        "data": {
+          "idle_setpoint": "Thermostat setpoint when nothing needs heat",
+          "call_offset": "How far above its own reading to set the thermostat to call for heat",
+          "max_setpoint": "Highest setpoint ever sent to the thermostat",
+          "min_nest_interval": "Minimum minutes between thermostat changes"
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "initiate_flow": {
+        "user": "Add room"
+      },
+      "entry_type": "Room",
+      "abort": {
+        "reconfigure_successful": "Room updated."
+      },
+      "error": {
+        "nest_room_taken": "Another room is already marked as the thermostat's room."
+      },
+      "step": {
+        "user": {
+          "title": "Add a room",
+          "description": "Sizes and radiator output only give the model a starting guess. It learns the real values within a week or two.",
+          "data": {
+            "name": "Room name",
+            "temperature_sensor": "Room temperature sensor",
+            "trvs": "Radiator valves (TRVs)",
+            "trv_external_temperature": "TRV external temperature inputs",
+            "opening_sensors": "Window and door sensors",
+            "schedule": "Comfort schedule",
+            "comfort_temp": "Comfort temperature",
+            "eco_temp": "Eco temperature",
+            "floor_area": "Floor area",
+            "radiator_watts": "Total radiator output (rated, ΔT50)",
+            "windows": "Number of windows",
+            "external_doors": "Number of outside doors",
+            "nest_in_this_room": "The boiler thermostat is in this room"
+          },
+          "data_description": {
+            "trv_external_temperature": "For Sonoff TRVZB this is the 'External temperature input' number from Zigbee2MQTT. Also set the TRV's temperature sensor to external.",
+            "schedule": "A Home Assistant schedule helper. On means comfort. Without one the room is always at comfort.",
+            "radiator_watts": "Leave empty if unknown."
+          }
+        },
+        "reconfigure": {
+          "title": "Change room",
+          "data": {
+            "name": "Room name",
+            "temperature_sensor": "Room temperature sensor",
+            "trvs": "Radiator valves (TRVs)",
+            "trv_external_temperature": "TRV external temperature inputs",
+            "opening_sensors": "Window and door sensors",
+            "schedule": "Comfort schedule",
+            "comfort_temp": "Comfort temperature",
+            "eco_temp": "Eco temperature",
+            "floor_area": "Floor area",
+            "radiator_watts": "Total radiator output (rated, ΔT50)",
+            "windows": "Number of windows",
+            "external_doors": "Number of outside doors",
+            "nest_in_this_room": "The boiler thermostat is in this room"
+          }
+        }
+      }
+    }
+  },
+  "entity": {
+    "number": {
+      "comfort_temp": { "name": "Comfort temperature" },
+      "eco_temp": { "name": "Eco temperature" }
+    },
+    "sensor": {
+      "nest_setpoint": { "name": "Thermostat setpoint" },
+      "target": { "name": "Target temperature" },
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "comfort": "Comfort",
+          "eco": "Eco",
+          "preheat": "Pre-heating",
+          "window_open": "Window open",
+          "off": "Off"
+        }
+      },
+      "heat_demand": {
+        "name": "Heat demand",
+        "state": { "on": "Calling for heat", "off": "Satisfied" }
+      },
+      "preheat_time": { "name": "Time to reach comfort" },
+      "heat_up_rate": { "name": "Learned heat-up rate" },
+      "heat_loss": { "name": "Learned heat loss" },
+      "model_confidence": { "name": "Model confidence" }
+    },
+    "switch": {
+      "control": { "name": "AI control" },
+      "room_enabled": { "name": "Heating" }
+    }
+  }
+}
