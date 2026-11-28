@@ -119,6 +119,8 @@
       "preheat_time": { "name": "Time to reach comfort" },
       "heat_up_rate": { "name": "Learned heat-up rate" },
       "heat_loss": { "name": "Learned heat loss" },
+      "heat_loss_w_per_k": { "name": "Learned heat loss per degree" },
+      "design_heat_load": { "name": "Heat needed on a cold day" },
       "model_confidence": { "name": "Model confidence" }
     },
     "switch": {

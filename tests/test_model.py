@@ -105,3 +105,10 @@ def test_learns_through_sample_window_with_quantised_sensor():
         window.add(model, round(temp, 1), u, 5.0, dt)
     assert abs(model.k_heat - 2.0) < 0.3
     assert abs(model.k_loss - 0.08) < 0.02
+
+
+def test_heat_loss_watts_cancels_unknown_capacity():
+    # Room loses 40 W/K and has a 1000 W radiator; capacity 0.5 kWh/K.
+    capacity_wh = 500.0
+    model = RoomModel(k_heat=1000 / capacity_wh, k_loss=40 / capacity_wh)
+    assert abs(model.heat_loss_w_per_k(1000) - 40) < 1e-9

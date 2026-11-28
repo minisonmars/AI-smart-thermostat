@@ -79,6 +79,8 @@ async def test_observe_only_then_control(hass: HomeAssistant) -> None:
     assert hass.states.get("switch.ai_smart_thermostat_ai_control").state == "off"
     assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
     assert hass.states.get("sensor.bedroom_heating_heat_demand").state == "on"
+    # The planned Nest setpoint is shown even in observe-only mode.
+    assert float(hass.states.get("sensor.ai_smart_thermostat_thermostat_setpoint").state) == 22.0
     # Replace the real services (loaded as dependencies) with recorders.
     climate_calls = async_mock_service(hass, "climate", "set_temperature")
     number_calls = async_mock_service(hass, "number", "set_value")
