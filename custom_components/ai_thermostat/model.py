@@ -168,6 +168,15 @@ class RoomModel:
         t_eq = self.equilibrium(outdoor, u)
         return t_eq + (current - t_eq) * math.exp(-self.k_loss * hours)
 
+    def heat_loss_w_per_k(self, radiator_watts: float) -> float:
+        """Room heat loss in W per degC of indoor/outdoor difference.
+
+        k_heat is rated radiator output / heat capacity and k_loss is heat
+        loss / heat capacity, so their ratio cancels the (unknown) heat
+        capacity: loss = rated output x k_loss / k_heat.
+        """
+        return radiator_watts * self.k_loss / self.k_heat
+
     @property
     def confidence(self) -> float:
         """0..1, rises as samples accumulate and uncertainty shrinks."""

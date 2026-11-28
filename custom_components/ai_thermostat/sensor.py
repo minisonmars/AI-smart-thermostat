@@ -12,11 +12,18 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfPower,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import AiThermostatConfigEntry
+from .const import DESIGN_OUTDOOR_TEMP
 from .controller import Mode
 from .coordinator import HouseData, RoomState
 from .entity import HouseEntity, RoomEntity
@@ -72,6 +79,27 @@ ROOM_SENSORS = (
         suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
         value=lambda r: r.model.k_loss * 100,
+    ),
+    RoomSensorDescription(
+        key="heat_loss_w_per_k",
+        native_unit_of_measurement="W/K",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda r: r.model.heat_loss_w_per_k(r.radiator_watts) if r.radiator_watts else None,
+    ),
+    RoomSensorDescription(
+        key="design_heat_load",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda r: (
+            r.model.heat_loss_w_per_k(r.radiator_watts) * (r.comfort_temp - DESIGN_OUTDOOR_TEMP)
+            if r.radiator_watts
+            else None
+        ),
     ),
     RoomSensorDescription(
         key="model_confidence",

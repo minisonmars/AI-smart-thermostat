@@ -40,3 +40,7 @@ CONF_NEST_ROOM = "nest_in_this_room"
 
 DEFAULT_COMFORT = 20.0
 DEFAULT_ECO = 16.0
+
+# Outdoor temperature used for the "heat needed on a cold day" estimate.
+# About -3 degC is a common UK design figure for southern/eastern England.
+DESIGN_OUTDOOR_TEMP = -3.0

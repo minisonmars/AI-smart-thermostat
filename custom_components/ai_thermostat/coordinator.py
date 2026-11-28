@@ -106,6 +106,11 @@ class RoomState:
         return self.config[CONF_NAME]
 
     @property
+    def radiator_watts(self) -> float | None:
+        value = self.config.get(CONF_RADIATOR_W)
+        return float(value) if value else None
+
+    @property
     def is_nest_room(self) -> bool:
         return bool(self.config.get(CONF_NEST_ROOM))
 
