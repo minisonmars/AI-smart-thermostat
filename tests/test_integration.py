@@ -125,3 +125,34 @@ async def test_comfort_number_changes_target(hass: HomeAssistant) -> None:
 
 def _one(entity_id):
     return entity_id[0] if isinstance(entity_id, list) else entity_id
+
+
+async def test_sudden_drop_holds_window_open(hass: HomeAssistant, freezer) -> None:
+    from datetime import timedelta
+
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    set_states(hass, bedroom=19.5)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(data=ROOM, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
+
+    hass.states.async_set("sensor.bedroom_temp", "19.0")  # -6 degC/h
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "window_open"
+
+    # Still held open on the next run even though the drop has stopped.
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "window_open"

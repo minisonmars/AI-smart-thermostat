@@ -195,5 +195,52 @@ class RoomModel:
         )
 
 
+@dataclass
+class SampleWindow:
+    """Collects readings until there is enough time to learn from.
+
+    Room sensors usually report in 0.1 degC steps, so a 5 minute change is
+    mostly rounding noise. Learning from 15+ minute windows, using the average
+    heating input across the window, gives much cleaner rates. Short, extra
+    runs (e.g. after a button press) simply add to the current window.
+    """
+
+    min_hours: float = 0.25
+    max_hours: float = 1.0
+    start_temp: float | None = None
+    hours: float = 0.0
+    u_hours: float = 0.0
+    outdoor_hours: float = 0.0
+
+    def reset(self, temp: float | None) -> None:
+        self.start_temp = temp
+        self.hours = self.u_hours = self.outdoor_hours = 0.0
+
+    def add(
+        self, model: RoomModel, temp: float | None, u: float, outdoor: float, hours: float
+    ) -> bool:
+        """Add an interval during which input u was applied. Returns True if learned."""
+        if temp is None or self.start_temp is None or hours <= 0:
+            self.reset(temp)
+            return False
+        self.hours += hours
+        self.u_hours += u * hours
+        self.outdoor_hours += outdoor * hours
+        if self.hours > self.max_hours:
+            self.reset(temp)  # a gap in readings: start again
+            return False
+        if self.hours < self.min_hours:
+            return False
+        learned = model.update(
+            self.start_temp,
+            temp,
+            self.outdoor_hours / self.hours,
+            self.u_hours / self.hours,
+            self.hours,
+        )
+        self.reset(temp)
+        return learned
+
+
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))

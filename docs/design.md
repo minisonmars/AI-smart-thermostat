@@ -25,8 +25,10 @@ modulated down to a low flow temperature does not look like a weak radiator.
 
 The parameters are fitted with recursive least squares with a forgetting
 factor. That is cheap, needs no stored history, and slowly tracks changes
-such as the seasons or a radiator being bled. Samples are dropped while a
-window is open, or when the temperature moves implausibly fast (sun on the
+such as the seasons or a radiator being bled. It learns from windows of at
+least 15 minutes, using the average heating input across each window,
+because most room sensors report in 0.1 °C steps and a 5 minute change is
+mostly rounding. Samples are dropped while a window is open, or when the temperature moves implausibly fast (sun on the
 sensor, a glitch).
 
 The first guess comes from the room details: floor area, rated radiator
@@ -44,7 +46,8 @@ week or two of heating.
   fewer hours above eco, which saves the most.
 * **Open window detection.** A contact sensor that stays open for 2 minutes,
   or a fall faster than 3 °C/h while not heating, drops the room to frost
-  protection (7 °C).
+  protection (7 °C). A sudden fall is treated as an open window for 15
+  minutes.
 * **Visibility.** The learned heat-up rate, heat loss and time to reach
   comfort are exposed as sensors, so you can see which rooms are leaky or
   under-radiatored.

@@ -65,3 +65,43 @@ def test_first_guess_from_room_details():
     assert small.k_heat > big.k_heat
     leaky = RoomModel.from_room_details(15, 1000, windows=4, external_doors=1)
     assert leaky.k_loss > big.k_loss
+
+
+def test_sample_window_waits_for_enough_time():
+    from custom_components.ai_thermostat.model import SampleWindow
+
+    model = RoomModel(k_heat=1.0, k_loss=0.1)
+    window = SampleWindow()
+    window.reset(18.0)
+    # A quick extra run seconds later must not be learned from on its own.
+    assert not window.add(model, 18.0, 1.0, 5.0, 10 / 3600)
+    assert not window.add(model, 18.1, 1.0, 5.0, 5 / 60)
+    assert not window.add(model, 18.2, 1.0, 5.0, 5 / 60)
+    assert window.add(model, 18.4, 1.0, 5.0, 5 / 60)
+    assert model.samples == 1
+    assert window.start_temp == 18.4 and window.hours == 0
+
+
+def test_sample_window_restarts_after_gap():
+    from custom_components.ai_thermostat.model import SampleWindow
+
+    model = RoomModel(k_heat=1.0, k_loss=0.1)
+    window = SampleWindow()
+    window.reset(18.0)
+    assert not window.add(model, 19.0, 1.0, 5.0, 2.0)
+    assert model.samples == 0 and window.start_temp == 19.0
+
+
+def test_learns_through_sample_window_with_quantised_sensor():
+    from custom_components.ai_thermostat.model import SampleWindow
+
+    model = RoomModel(k_heat=0.5, k_loss=0.3)
+    window = SampleWindow()
+    temp, dt = 18.0, 5 / 60
+    window.reset(round(temp, 1))
+    for i in range(6000):
+        u = 1.0 if (i // 24) % 2 == 0 else 0.0
+        temp += (2.0 * u - 0.08 * (temp - 5.0)) * dt
+        window.add(model, round(temp, 1), u, 5.0, dt)
+    assert abs(model.k_heat - 2.0) < 0.3
+    assert abs(model.k_loss - 0.08) < 0.02

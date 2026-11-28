@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.climate import (
@@ -72,11 +72,13 @@ from .controller import (
     decide_room,
     is_falling_fast,
 )
-from .model import RoomModel, heating_input
+from .model import RoomModel, SampleWindow, heating_input
 
 _LOGGER = logging.getLogger(__name__)
 
 TYPICAL_INPUT_SMOOTHING = 0.05
+# After a sudden temperature drop, treat the window as open for this long.
+SUSPECTED_OPEN_HOLD = timedelta(minutes=15)
 
 
 @dataclass
@@ -93,6 +95,8 @@ class RoomState:
     last_input: float = 0.0
     last_time: datetime | None = None
     typical_input: float = 0.6
+    window: SampleWindow = field(default_factory=SampleWindow)
+    suspected_open_until: datetime | None = None
     decision: RoomDecision | None = None
     temperature: float | None = None
     heating_input: float = 0.0
@@ -250,17 +254,17 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         window_since = self._opened_since(cfg.get(CONF_OPENINGS) or [])
 
         minutes = (now - room.last_time).total_seconds() / 60 if room.last_time else 0.0
-        falling_fast = is_falling_fast(room.last_temp, temp, minutes, room.last_input > 0)
+        # Only judge the drop over a normal-length interval, not a quick extra run.
+        if minutes >= 3 and is_falling_fast(room.last_temp, temp, minutes, room.last_input > 0):
+            room.suspected_open_until = now + SUSPECTED_OPEN_HOLD
+        falling_fast = bool(room.suspected_open_until and now < room.suspected_open_until)
 
-        # Learn from the interval that just ended, using the input that was
-        # applied during it. Skip it if a window was open.
-        if (
-            temp is not None
-            and room.last_temp is not None
-            and window_since is None
-            and not falling_fast
-        ):
-            room.model.update(room.last_temp, temp, outdoor, room.last_input, minutes / 60)
+        # Learn from what happened since the last run, using the heating input
+        # that applied during it. Open windows would teach it the wrong thing.
+        if window_since is not None or falling_fast:
+            room.window.reset(temp)
+        else:
+            room.window.add(room.model, temp, room.last_input, outdoor, minutes / 60)
         if u > 0:
             room.typical_input += TYPICAL_INPUT_SMOOTHING * (u - room.typical_input)
 
