@@ -25,22 +25,23 @@ Assistant `climate` thermostat that fires the boiler) and your TRVs.
 
 ## Install
 
-The easiest way is [HACS](https://hacs.xyz) as a custom repository. That
-needs this GitHub repository to be public.
+The easiest way is the Home Assistant Marketplace (formerly
+[HACS](https://hacs.xyz)): ⋮ → Custom repositories → add
+`https://github.com/minisonmars/AI-smart-thermostat` as an **Integration**,
+then download "AI Smart Thermostat".
 
-If it stays private, use the **Terminal & SSH** add-on (it works in a phone
-browser):
+Without the Marketplace, use the **Terminal & SSH** add-on (it works in a
+phone browser):
 
 ```sh
 cd /config
-git clone https://github.com/minisonmars/AI-smart-thermostat.- ai-smart-thermostat
+git clone https://github.com/minisonmars/AI-smart-thermostat ai-smart-thermostat
 mkdir -p custom_components
 cp -r ai-smart-thermostat/custom_components/ai_thermostat custom_components/
 ```
 
 To update later, run `git -C /config/ai-smart-thermostat pull` and copy the
-folder again. A private repository asks for a GitHub personal access token as
-the password.
+folder again.
 
 Then restart Home Assistant.
 

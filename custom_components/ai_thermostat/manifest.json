@@ -4,10 +4,10 @@
   "codeowners": ["@minisonmars"],
   "config_flow": true,
   "dependencies": ["climate", "number", "schedule"],
-  "documentation": "https://github.com/minisonmars/AI-smart-thermostat.-",
+  "documentation": "https://github.com/minisonmars/AI-smart-thermostat",
   "integration_type": "hub",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/minisonmars/AI-smart-thermostat.-/issues",
+  "issue_tracker": "https://github.com/minisonmars/AI-smart-thermostat/issues",
   "requirements": [],
   "version": "0.1.0"
 }
