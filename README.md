@@ -28,12 +28,12 @@ Assistant `climate` thermostat that fires the boiler) and your TRVs.
 The easiest way is [HACS](https://hacs.xyz) as a custom repository. That
 needs this GitHub repository to be public.
 
-If it stays private, use the **Terminal & SSH** add-on (it works in a phone
+If you prefer not to use HACS, use the **Terminal & SSH** add-on (it works in a phone
 browser):
 
 ```sh
 cd /config
-git clone https://github.com/minisonmars/AI-smart-thermostat.- ai-smart-thermostat
+git clone https://github.com/minisonmars/AI-smart-thermostat ai-smart-thermostat
 mkdir -p custom_components
 cp -r ai-smart-thermostat/custom_components/ai_thermostat custom_components/
 ```
