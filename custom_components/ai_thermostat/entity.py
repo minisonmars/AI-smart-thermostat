@@ -37,7 +37,6 @@ class RoomEntity(CoordinatorEntity[AiThermostatCoordinator]):
             identifiers={(DOMAIN, sub_id)},
             name=f"{room.name} heating",
             manufacturer="ai-smart-thermostat",
-            via_device=(DOMAIN, coordinator.config_entry.entry_id),
         )
 
     @property

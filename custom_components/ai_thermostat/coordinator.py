@@ -231,9 +231,13 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         for room in house.rooms.values():
             self._learn_and_decide(room, now, outdoor, house.boiler_firing, flow, ret)
 
+        # Work out the Nest setpoint even when only observing, so it can be
+        # compared with what the Nest is actually doing.
+        house.nest_setpoint = self._plan_nest(nest, settings)
+
         if house.control_enabled:
             await self._apply_trvs()
-            await self._apply_nest(nest, settings, now)
+            await self._apply_nest(nest, house.nest_setpoint, settings, now)
 
         self.save_soon()
         return house
@@ -318,12 +322,10 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
                         {ATTR_ENTITY_ID: number, "value": round(room.temperature, 1)},
                     )
 
-    async def _apply_nest(
-        self, nest: State | None, settings: dict[str, Any], now: datetime
-    ) -> None:
+    def _plan_nest(self, nest: State | None, settings: dict[str, Any]) -> float | None:
         if nest is None or nest.state in (STATE_OFF, "unavailable", "unknown"):
             # Heating turned off at the Nest (e.g. summer): leave it alone.
-            return
+            return None
         nest_room = next((r for r in self.house.rooms.values() if r.is_nest_room), None)
         others = [r for r in self.house.rooms.values() if not r.is_nest_room]
         setpoint = decide_nest_setpoint(
@@ -341,7 +343,17 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
                 max_setpoint=float(settings.get(CONF_MAX_SETPOINT, DEFAULT_MAX_SETPOINT)),
             )
         )
-        self.house.nest_setpoint = setpoint
+        return setpoint
+
+    async def _apply_nest(
+        self,
+        nest: State | None,
+        setpoint: float | None,
+        settings: dict[str, Any],
+        now: datetime,
+    ) -> None:
+        if nest is None or setpoint is None:
+            return
         current = _to_float(nest.attributes.get(ATTR_TEMPERATURE))
         if current is not None and abs(current - setpoint) < 0.25:
             return
