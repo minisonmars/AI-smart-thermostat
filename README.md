@@ -52,8 +52,10 @@ Then restart Home Assistant.
    optionally, the ebusd flow and return temperature sensors.
 2. On the integration's page, choose **Add room** for each room. Pick its
    temperature sensor and, if it has them, its TRVs, the TRVs' external
-   temperature inputs, its window and door sensors and a comfort schedule
-   (a Home Assistant schedule helper). Tick "The boiler thermostat is in this
+   temperature inputs and its window and door sensors. Type the times you
+   want it warm, for example `06:30-08:00, 17:00-22:00` for weekdays and
+   `08:00-22:00` for weekends; it pre-heats so the room is warm by the start
+   time. (A Home Assistant schedule helper can be picked instead.) Tick "The boiler thermostat is in this
    room" for the room the Nest is in.
 3. Leave **AI control** off for a week. Watch each room's *Mode*, *Target
    temperature*, *Heat demand* and *Time to reach comfort*.

@@ -54,6 +54,8 @@ from .const import (
     CONF_TEMP_SENSOR,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
+    CONF_WEEKDAY_TIMES,
+    CONF_WEEKEND_TIMES,
     CONF_WINDOWS,
     DEFAULT_CALL_OFFSET,
     DEFAULT_IDLE_SETPOINT,
@@ -73,6 +75,7 @@ from .controller import (
     is_falling_fast,
 )
 from .model import RoomModel, SampleWindow, heating_input
+from .timetable import TimetableError, comfort_state, parse_periods
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -277,7 +280,7 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         if u > 0:
             room.typical_input += TYPICAL_INPUT_SMOOTHING * (u - room.typical_input)
 
-        schedule_on, next_start = self._schedule(cfg.get(CONF_SCHEDULE))
+        schedule_on, next_start = self._schedule(cfg, now)
         was_demanding = bool(room.decision and room.decision.demand)
         room.decision = decide_room(
             RoomInputs(
@@ -419,10 +422,23 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         ]
         return min(opened) if opened else None
 
-    def _schedule(self, entity_id: str | None) -> tuple[bool, datetime | None]:
-        """Return (comfort now?, when comfort next starts)."""
+    def _schedule(self, cfg: dict[str, Any], now: datetime) -> tuple[bool, datetime | None]:
+        """Return (comfort now?, when comfort next starts).
+
+        A schedule helper wins if one is picked; otherwise the comfort times
+        typed into the room's settings; with neither, always comfort.
+        """
+        entity_id = cfg.get(CONF_SCHEDULE)
         if not entity_id:
-            return True, None  # no schedule: always comfort
+            try:
+                weekday = parse_periods(cfg.get(CONF_WEEKDAY_TIMES))
+                weekend = parse_periods(cfg.get(CONF_WEEKEND_TIMES))
+            except TimetableError:
+                return True, None  # rejected by the form, so not expected
+            if not weekday and not weekend:
+                return True, None
+            on, next_start = comfort_state(dt_util.as_local(now), weekday, weekend)
+            return on, dt_util.as_utc(next_start) if next_start else None
         state = self.hass.states.get(entity_id)
         if state is None:
             return True, None

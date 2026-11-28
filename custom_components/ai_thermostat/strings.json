@@ -46,7 +46,8 @@
         "reconfigure_successful": "Room updated."
       },
       "error": {
-        "nest_room_taken": "Another room is already marked as the thermostat's room."
+        "nest_room_taken": "Another room is already marked as the thermostat's room.",
+        "invalid_times": "Write times like 06:30-08:00, 17:00-22:00 (24-hour clock, separated by commas)."
       },
       "step": {
         "user": {
@@ -58,7 +59,9 @@
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
-            "schedule": "Comfort schedule",
+            "weekday_comfort_times": "Weekday comfort times (Mon–Fri)",
+            "weekend_comfort_times": "Weekend comfort times (Sat–Sun)",
+            "schedule": "Comfort schedule helper (instead of times)",
             "comfort_temp": "Comfort temperature",
             "eco_temp": "Eco temperature",
             "floor_area": "Floor area",
@@ -69,7 +72,9 @@
           },
           "data_description": {
             "trv_external_temperature": "For Sonoff TRVZB this is the 'External temperature input' number from Zigbee2MQTT. Also set the TRV's temperature sensor to external.",
-            "schedule": "A Home Assistant schedule helper. On means comfort. Without one the room is always at comfort.",
+            "weekday_comfort_times": "When the room should be warm, e.g. 06:30-08:00, 17:00-22:00. It pre-heats so it is warm by the start time. Leave both blank for comfort all day.",
+            "weekend_comfort_times": "e.g. 08:00-22:00",
+            "schedule": "Optional. If picked, this schedule helper is used instead of the times above.",
             "radiator_watts": "Leave empty if unknown."
           }
         },
@@ -81,7 +86,9 @@
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
-            "schedule": "Comfort schedule",
+            "weekday_comfort_times": "Weekday comfort times (Mon–Fri)",
+            "weekend_comfort_times": "Weekend comfort times (Sat–Sun)",
+            "schedule": "Comfort schedule helper (instead of times)",
             "comfort_temp": "Comfort temperature",
             "eco_temp": "Eco temperature",
             "floor_area": "Floor area",

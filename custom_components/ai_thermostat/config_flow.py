@@ -40,6 +40,8 @@ from .const import (
     CONF_TEMP_SENSOR,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
+    CONF_WEEKDAY_TIMES,
+    CONF_WEEKEND_TIMES,
     CONF_WINDOWS,
     DEFAULT_CALL_OFFSET,
     DEFAULT_COMFORT,
@@ -50,6 +52,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_ROOM,
 )
+from .timetable import TimetableError, parse_periods
 
 
 def _temp_number(minimum: float, maximum: float, step: float = 0.5) -> selector.NumberSelector:
@@ -172,6 +175,8 @@ def _room_schema(defaults: dict[str, Any]) -> vol.Schema:
             opt(CONF_OPENINGS): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
             ),
+            opt(CONF_WEEKDAY_TIMES): selector.TextSelector(),
+            opt(CONF_WEEKEND_TIMES): selector.TextSelector(),
             opt(CONF_SCHEDULE): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="schedule")
             ),
@@ -220,15 +225,26 @@ def _room_schema(defaults: dict[str, Any]) -> vol.Schema:
     )
 
 
+def _validate_room(user_input: dict[str, Any], nest_room_taken: bool) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if user_input.get(CONF_NEST_ROOM) and nest_room_taken:
+        errors[CONF_NEST_ROOM] = "nest_room_taken"
+    for key in (CONF_WEEKDAY_TIMES, CONF_WEEKEND_TIMES):
+        try:
+            parse_periods(user_input.get(key))
+        except TimetableError:
+            errors[key] = "invalid_times"
+    return errors
+
+
 class RoomSubentryFlow(ConfigSubentryFlow):
     """Add or change a room."""
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            if user_input.get(CONF_NEST_ROOM) and self._other_nest_room(None):
-                errors[CONF_NEST_ROOM] = "nest_room_taken"
-            else:
+            errors = _validate_room(user_input, self._other_nest_room(None))
+            if not errors:
                 return self.async_create_entry(title=user_input[CONF_NAME], data=user_input)
         return self.async_show_form(
             step_id="user", data_schema=_room_schema(user_input or {}), errors=errors
@@ -240,9 +256,8 @@ class RoomSubentryFlow(ConfigSubentryFlow):
         subentry = self._get_reconfigure_subentry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            if user_input.get(CONF_NEST_ROOM) and self._other_nest_room(subentry.subentry_id):
-                errors[CONF_NEST_ROOM] = "nest_room_taken"
-            else:
+            errors = _validate_room(user_input, self._other_nest_room(subentry.subentry_id))
+            if not errors:
                 return self.async_update_and_abort(
                     self._get_entry(),
                     subentry,
