@@ -1,0 +1,42 @@
+"""Constants for AI Smart Thermostat."""
+
+from datetime import timedelta
+
+DOMAIN = "ai_thermostat"
+UPDATE_INTERVAL = timedelta(minutes=5)
+STORAGE_VERSION = 1
+
+SUBENTRY_ROOM = "room"
+
+# Main entry (house and boiler)
+CONF_NEST = "nest_entity"
+CONF_OUTDOOR = "outdoor_sensor"
+CONF_FLOW = "flow_temp_sensor"
+CONF_RETURN = "return_temp_sensor"
+CONF_IDLE_SETPOINT = "idle_setpoint"
+CONF_CALL_OFFSET = "call_offset"
+CONF_MAX_SETPOINT = "max_setpoint"
+CONF_MIN_NEST_INTERVAL = "min_nest_interval"
+
+DEFAULT_IDLE_SETPOINT = 15.0
+DEFAULT_CALL_OFFSET = 1.0
+DEFAULT_MAX_SETPOINT = 24.0
+DEFAULT_MIN_NEST_INTERVAL = 5  # minutes between Nest changes
+
+# Room subentry
+CONF_NAME = "name"
+CONF_TEMP_SENSOR = "temperature_sensor"
+CONF_TRVS = "trvs"
+CONF_TRV_EXTERNAL_TEMP = "trv_external_temperature"
+CONF_OPENINGS = "opening_sensors"
+CONF_SCHEDULE = "schedule"
+CONF_COMFORT = "comfort_temp"
+CONF_ECO = "eco_temp"
+CONF_AREA_M2 = "floor_area"
+CONF_RADIATOR_W = "radiator_watts"
+CONF_WINDOWS = "windows"
+CONF_EXTERNAL_DOORS = "external_doors"
+CONF_NEST_ROOM = "nest_in_this_room"
+
+DEFAULT_COMFORT = 20.0
+DEFAULT_ECO = 16.0

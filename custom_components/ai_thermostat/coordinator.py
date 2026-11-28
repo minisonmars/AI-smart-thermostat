@@ -1,0 +1,422 @@
+"""The control loop. Runs every few minutes.
+
+Each run it:
+1. reads the room, outdoor, Nest and (optional) eBUS boiler values;
+2. teaches each room's model what happened since the last run;
+3. decides every room's target and whether it needs heat;
+4. if control is switched on, sets the TRVs and the Nest.
+
+With control switched off it still learns and shows what it would do
+("observe only"), which is how it should be run for the first week or two.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components.climate import (
+    ATTR_CURRENT_TEMPERATURE,
+    ATTR_HVAC_ACTION,
+    SERVICE_SET_TEMPERATURE,
+    HVACAction,
+)
+from homeassistant.components.climate import (
+    DOMAIN as CLIMATE_DOMAIN,
+)
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE, STATE_OFF, STATE_ON
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_AREA_M2,
+    CONF_CALL_OFFSET,
+    CONF_COMFORT,
+    CONF_ECO,
+    CONF_EXTERNAL_DOORS,
+    CONF_FLOW,
+    CONF_IDLE_SETPOINT,
+    CONF_MAX_SETPOINT,
+    CONF_MIN_NEST_INTERVAL,
+    CONF_NAME,
+    CONF_NEST,
+    CONF_NEST_ROOM,
+    CONF_OPENINGS,
+    CONF_OUTDOOR,
+    CONF_RADIATOR_W,
+    CONF_RETURN,
+    CONF_SCHEDULE,
+    CONF_TEMP_SENSOR,
+    CONF_TRV_EXTERNAL_TEMP,
+    CONF_TRVS,
+    CONF_WINDOWS,
+    DEFAULT_CALL_OFFSET,
+    DEFAULT_IDLE_SETPOINT,
+    DEFAULT_MAX_SETPOINT,
+    DEFAULT_MIN_NEST_INTERVAL,
+    DOMAIN,
+    STORAGE_VERSION,
+    SUBENTRY_ROOM,
+    UPDATE_INTERVAL,
+)
+from .controller import (
+    BoilerInputs,
+    RoomDecision,
+    RoomInputs,
+    decide_nest_setpoint,
+    decide_room,
+    is_falling_fast,
+)
+from .model import RoomModel, heating_input
+
+_LOGGER = logging.getLogger(__name__)
+
+TYPICAL_INPUT_SMOOTHING = 0.05
+
+
+@dataclass
+class RoomState:
+    """What the loop remembers about a room between runs."""
+
+    subentry_id: str
+    config: dict[str, Any]
+    model: RoomModel
+    comfort_temp: float
+    eco_temp: float
+    enabled: bool = True
+    last_temp: float | None = None
+    last_input: float = 0.0
+    last_time: datetime | None = None
+    typical_input: float = 0.6
+    decision: RoomDecision | None = None
+    temperature: float | None = None
+    heating_input: float = 0.0
+
+    @property
+    def name(self) -> str:
+        return self.config[CONF_NAME]
+
+    @property
+    def is_nest_room(self) -> bool:
+        return bool(self.config.get(CONF_NEST_ROOM))
+
+
+@dataclass
+class HouseData:
+    """Published to entities after each run."""
+
+    rooms: dict[str, RoomState] = field(default_factory=dict)
+    outdoor: float | None = None
+    boiler_firing: bool = False
+    nest_setpoint: float | None = None
+    control_enabled: bool = False
+
+
+class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
+    """Runs the control loop for one house."""
+
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=UPDATE_INTERVAL,
+        )
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+        )
+        self.house = HouseData()
+        self._last_nest_change: datetime | None = None
+
+    # ----------------------------------------------------------------- setup
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return {**self.config_entry.data, **self.config_entry.options}
+
+    async def async_load(self) -> None:
+        """Load learned models and per-room settings from storage."""
+        saved = await self._store.async_load() or {}
+        saved_rooms: dict[str, Any] = saved.get("rooms", {})
+        self.house.control_enabled = bool(saved.get("control_enabled", False))
+
+        for sub_id, sub in self.config_entry.subentries.items():
+            if sub.subentry_type != SUBENTRY_ROOM:
+                continue
+            self.house.rooms[sub_id] = self._room_from(sub, saved_rooms.get(sub_id, {}))
+
+    def _room_from(self, sub: ConfigSubentry, saved: dict[str, Any]) -> RoomState:
+        cfg = dict(sub.data)
+        if "model" in saved:
+            model = RoomModel.from_dict(saved["model"])
+        else:
+            model = RoomModel.from_room_details(
+                cfg.get(CONF_AREA_M2),
+                cfg.get(CONF_RADIATOR_W),
+                int(cfg.get(CONF_WINDOWS, 0)),
+                int(cfg.get(CONF_EXTERNAL_DOORS, 0)),
+            )
+        return RoomState(
+            subentry_id=sub.subentry_id,
+            config=cfg,
+            model=model,
+            comfort_temp=float(saved.get("comfort_temp", cfg.get(CONF_COMFORT))),
+            eco_temp=float(saved.get("eco_temp", cfg.get(CONF_ECO))),
+            enabled=bool(saved.get("enabled", True)),
+            typical_input=float(saved.get("typical_input", 0.6)),
+        )
+
+    def _data_to_save(self) -> dict[str, Any]:
+        return {
+            "control_enabled": self.house.control_enabled,
+            "rooms": {
+                sub_id: {
+                    "model": room.model.as_dict(),
+                    "comfort_temp": room.comfort_temp,
+                    "eco_temp": room.eco_temp,
+                    "enabled": room.enabled,
+                    "typical_input": room.typical_input,
+                }
+                for sub_id, room in self.house.rooms.items()
+            },
+        }
+
+    def save_soon(self) -> None:
+        self._store.async_delay_save(self._data_to_save, 30)
+
+    async def async_save_now(self) -> None:
+        await self._store.async_save(self._data_to_save())
+
+    # ----------------------------------------------------- user-facing knobs
+
+    async def async_set_control(self, enabled: bool) -> None:
+        self.house.control_enabled = enabled
+        self.save_soon()
+        await self.async_request_refresh()
+
+    async def async_set_room_value(self, sub_id: str, key: str, value: Any) -> None:
+        room = self.house.rooms[sub_id]
+        setattr(room, key, value)
+        self.save_soon()
+        await self.async_request_refresh()
+
+    # ------------------------------------------------------------- the loop
+
+    async def _async_update_data(self) -> HouseData:
+        now = dt_util.utcnow()
+        settings = self.settings
+        house = self.house
+
+        house.outdoor = self._outdoor_temperature(settings[CONF_OUTDOOR])
+        nest = self.hass.states.get(settings[CONF_NEST])
+        house.boiler_firing = bool(
+            nest and nest.attributes.get(ATTR_HVAC_ACTION) == HVACAction.HEATING
+        )
+        flow = self._float_state(settings.get(CONF_FLOW))
+        ret = self._float_state(settings.get(CONF_RETURN))
+        outdoor = house.outdoor if house.outdoor is not None else 5.0
+
+        for room in house.rooms.values():
+            self._learn_and_decide(room, now, outdoor, house.boiler_firing, flow, ret)
+
+        if house.control_enabled:
+            await self._apply_trvs()
+            await self._apply_nest(nest, settings, now)
+
+        self.save_soon()
+        return house
+
+    def _learn_and_decide(
+        self,
+        room: RoomState,
+        now: datetime,
+        outdoor: float,
+        firing: bool,
+        flow: float | None,
+        ret: float | None,
+    ) -> None:
+        cfg = room.config
+        temp = self._float_state(cfg[CONF_TEMP_SENSOR])
+        valve_open = self._any_trv_heating(cfg.get(CONF_TRVS) or [])
+        u = heating_input(firing, valve_open, flow, ret, temp) if temp is not None else 0.0
+        window_since = self._opened_since(cfg.get(CONF_OPENINGS) or [])
+
+        minutes = (now - room.last_time).total_seconds() / 60 if room.last_time else 0.0
+        falling_fast = is_falling_fast(room.last_temp, temp, minutes, room.last_input > 0)
+
+        # Learn from the interval that just ended, using the input that was
+        # applied during it. Skip it if a window was open.
+        if (
+            temp is not None
+            and room.last_temp is not None
+            and window_since is None
+            and not falling_fast
+        ):
+            room.model.update(room.last_temp, temp, outdoor, room.last_input, minutes / 60)
+        if u > 0:
+            room.typical_input += TYPICAL_INPUT_SMOOTHING * (u - room.typical_input)
+
+        schedule_on, next_start = self._schedule(cfg.get(CONF_SCHEDULE))
+        was_demanding = bool(room.decision and room.decision.demand)
+        room.decision = decide_room(
+            RoomInputs(
+                now=now,
+                temperature=temp,
+                outdoor=outdoor,
+                comfort_temp=room.comfort_temp,
+                eco_temp=room.eco_temp,
+                schedule_on=schedule_on,
+                next_comfort_start=next_start,
+                window_open_since=window_since,
+                falling_fast=falling_fast,
+                was_demanding=was_demanding,
+                typical_input=room.typical_input,
+                enabled=room.enabled,
+            ),
+            room.model,
+        )
+        room.temperature = temp
+        room.heating_input = u
+        room.last_temp, room.last_input, room.last_time = temp, u, now
+
+    async def _apply_trvs(self) -> None:
+        for room in self.house.rooms.values():
+            decision = room.decision
+            if decision is None:
+                continue
+            cfg = room.config
+            for trv in cfg.get(CONF_TRVS) or []:
+                state = self.hass.states.get(trv)
+                if state is None or state.state == STATE_OFF:
+                    continue
+                current = state.attributes.get(ATTR_TEMPERATURE)
+                if current is None or abs(float(current) - decision.target) >= 0.25:
+                    await self._call(
+                        CLIMATE_DOMAIN,
+                        SERVICE_SET_TEMPERATURE,
+                        {ATTR_ENTITY_ID: trv, ATTR_TEMPERATURE: decision.target},
+                    )
+            # Give TRVs that support it (e.g. Sonoff TRVZB) the room reading,
+            # so they regulate on the room, not the hot air next to the valve.
+            if room.temperature is not None:
+                for number in cfg.get(CONF_TRV_EXTERNAL_TEMP) or []:
+                    await self._call(
+                        "number",
+                        "set_value",
+                        {ATTR_ENTITY_ID: number, "value": round(room.temperature, 1)},
+                    )
+
+    async def _apply_nest(
+        self, nest: State | None, settings: dict[str, Any], now: datetime
+    ) -> None:
+        if nest is None or nest.state in (STATE_OFF, "unavailable", "unknown"):
+            # Heating turned off at the Nest (e.g. summer): leave it alone.
+            return
+        nest_room = next((r for r in self.house.rooms.values() if r.is_nest_room), None)
+        others = [r for r in self.house.rooms.values() if not r.is_nest_room]
+        setpoint = decide_nest_setpoint(
+            BoilerInputs(
+                nest_room_target=nest_room.decision.target
+                if nest_room and nest_room.decision
+                else None,
+                nest_room_demand=bool(
+                    nest_room and nest_room.decision and nest_room.decision.demand
+                ),
+                other_rooms_demand=any(r.decision and r.decision.demand for r in others),
+                nest_measured=_to_float(nest.attributes.get(ATTR_CURRENT_TEMPERATURE)),
+                idle_setpoint=float(settings.get(CONF_IDLE_SETPOINT, DEFAULT_IDLE_SETPOINT)),
+                call_offset=float(settings.get(CONF_CALL_OFFSET, DEFAULT_CALL_OFFSET)),
+                max_setpoint=float(settings.get(CONF_MAX_SETPOINT, DEFAULT_MAX_SETPOINT)),
+            )
+        )
+        self.house.nest_setpoint = setpoint
+        current = _to_float(nest.attributes.get(ATTR_TEMPERATURE))
+        if current is not None and abs(current - setpoint) < 0.25:
+            return
+        # The Nest cloud API is rate limited, so do not chatter.
+        min_gap = float(settings.get(CONF_MIN_NEST_INTERVAL, DEFAULT_MIN_NEST_INTERVAL))
+        if (
+            self._last_nest_change is not None
+            and (now - self._last_nest_change).total_seconds() < min_gap * 60
+        ):
+            return
+        await self._call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {ATTR_ENTITY_ID: nest.entity_id, ATTR_TEMPERATURE: setpoint},
+        )
+        self._last_nest_change = now
+
+    # -------------------------------------------------------------- helpers
+
+    async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+        try:
+            await self.hass.services.async_call(domain, service, data, blocking=True)
+        except Exception:  # noqa: BLE001 - one bad device must not stop the loop
+            _LOGGER.warning("Could not call %s.%s with %s", domain, service, data, exc_info=True)
+
+    def _float_state(self, entity_id: str | None) -> float | None:
+        if not entity_id:
+            return None
+        state = self.hass.states.get(entity_id)
+        return _to_float(state.state) if state else None
+
+    def _outdoor_temperature(self, entity_id: str) -> float | None:
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return None
+        if entity_id.startswith("weather."):
+            return _to_float(state.attributes.get(ATTR_TEMPERATURE))
+        return _to_float(state.state)
+
+    def _any_trv_heating(self, trvs: list[str]) -> bool:
+        if not trvs:
+            return True  # no TRV: the radiator is always open
+        for trv in trvs:
+            state = self.hass.states.get(trv)
+            if state is None:
+                continue
+            action = state.attributes.get(ATTR_HVAC_ACTION)
+            # A TRV that does not report its action is assumed open.
+            if action is None or action == HVACAction.HEATING:
+                return True
+        return False
+
+    def _opened_since(self, sensors: list[str]) -> datetime | None:
+        opened = [
+            state.last_changed
+            for entity_id in sensors
+            if (state := self.hass.states.get(entity_id)) and state.state == STATE_ON
+        ]
+        return min(opened) if opened else None
+
+    def _schedule(self, entity_id: str | None) -> tuple[bool, datetime | None]:
+        """Return (comfort now?, when comfort next starts)."""
+        if not entity_id:
+            return True, None  # no schedule: always comfort
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return True, None
+        if state.state == STATE_ON:
+            return True, None
+        next_event = state.attributes.get("next_event")
+        if isinstance(next_event, str):
+            next_event = dt_util.parse_datetime(next_event)
+        if isinstance(next_event, datetime):
+            return False, dt_util.as_utc(next_event)
+        return False, None
+
+
+def _to_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
