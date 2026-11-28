@@ -160,11 +160,17 @@ async def test_sudden_drop_holds_window_open(hass: HomeAssistant, freezer) -> No
     assert hass.states.get("sensor.bedroom_heating_mode").state == "window_open"
 
 
-async def test_builtin_comfort_times(hass: HomeAssistant, freezer) -> None:
+async def test_day_programmes(hass: HomeAssistant, freezer) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
     await hass.config.async_set_time_zone("Europe/London")
     freezer.move_to("2026-12-01 12:00:00+00:00")  # Tuesday midday
     set_states(hass, bedroom=19.0)
-    room = {**ROOM, "weekday_comfort_times": "06:30-08:00, 17:00-22:00"}
+    room = {
+        **ROOM,
+        "program_mon": "06:00 22.5, 08:00 16, 17:00 22.5, 21:30 20.5",
+        "program_wed": "07:00 21, 22:00 18",
+    }
     entry = MockConfigEntry(
         domain=DOMAIN,
         data=HOUSE,
@@ -175,18 +181,24 @@ async def test_builtin_comfort_times(hass: HomeAssistant, freezer) -> None:
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.bedroom_heating_mode").state == "eco"
+    # Tuesday is blank, so it copies Monday.
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "scheduled"
     assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) == 16.0
 
+    freezer.move_to("2026-12-02 12:00:00+00:00")  # Wednesday has its own
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) == 21.0
 
-async def test_room_form_rejects_bad_times(hass: HomeAssistant) -> None:
+
+async def test_room_form_rejects_bad_programme(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, data=HOUSE)
     entry.add_to_hass(hass)
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "room"), context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {**ROOM, "weekday_comfort_times": "6 till 8"}
+        result["flow_id"], {**ROOM, "program_thu": "6 till 8"}
     )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"weekday_comfort_times": "invalid_times"}
+    assert result["errors"] == {"program_thu": "invalid_program"}

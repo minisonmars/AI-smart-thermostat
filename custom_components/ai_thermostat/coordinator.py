@@ -48,14 +48,13 @@ from .const import (
     CONF_NEST_ROOM,
     CONF_OPENINGS,
     CONF_OUTDOOR,
+    CONF_PROGRAM_PREFIX,
     CONF_RADIATOR_W,
     CONF_RETURN,
     CONF_SCHEDULE,
     CONF_TEMP_SENSOR,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
-    CONF_WEEKDAY_TIMES,
-    CONF_WEEKEND_TIMES,
     CONF_WINDOWS,
     DEFAULT_CALL_OFFSET,
     DEFAULT_IDLE_SETPOINT,
@@ -68,6 +67,7 @@ from .const import (
 )
 from .controller import (
     BoilerInputs,
+    Mode,
     RoomDecision,
     RoomInputs,
     decide_nest_setpoint,
@@ -75,7 +75,7 @@ from .controller import (
     is_falling_fast,
 )
 from .model import RoomModel, SampleWindow, heating_input
-from .timetable import TimetableError, comfort_state, parse_periods
+from .timetable import WEEKDAYS, Programmes, Step, TimetableError, parse_program, programme_state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,6 +112,22 @@ class RoomState:
     def radiator_watts(self) -> float | None:
         value = self.config.get(CONF_RADIATOR_W)
         return float(value) if value else None
+
+    @property
+    def warmest_target(self) -> float:
+        """Highest temperature this room is asked for, for the cold-day estimate."""
+        return max([self.comfort_temp] + [t for day in self.programmes for _, t in day])
+
+    @property
+    def programmes(self) -> list[list[Step]]:
+        """The typed-in programme for each weekday, Monday first."""
+        days = []
+        for name in WEEKDAYS:
+            try:
+                days.append(parse_program(self.config.get(CONF_PROGRAM_PREFIX + name)))
+            except TimetableError:  # rejected by the form, so not expected
+                days.append([])
+        return days
 
     @property
     def is_nest_room(self) -> bool:
@@ -280,17 +296,17 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         if u > 0:
             room.typical_input += TYPICAL_INPUT_SMOOTHING * (u - room.typical_input)
 
-        schedule_on, next_start = self._schedule(cfg, now)
+        target, mode, next_change, next_target = self._schedule(room, now)
         was_demanding = bool(room.decision and room.decision.demand)
         room.decision = decide_room(
             RoomInputs(
                 now=now,
                 temperature=temp,
                 outdoor=outdoor,
-                comfort_temp=room.comfort_temp,
-                eco_temp=room.eco_temp,
-                schedule_on=schedule_on,
-                next_comfort_start=next_start,
+                target=target,
+                mode=mode,
+                next_change=next_change,
+                next_target=next_target,
                 window_open_since=window_since,
                 falling_fast=falling_fast,
                 was_demanding=was_demanding,
@@ -422,34 +438,36 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         ]
         return min(opened) if opened else None
 
-    def _schedule(self, cfg: dict[str, Any], now: datetime) -> tuple[bool, datetime | None]:
-        """Return (comfort now?, when comfort next starts).
+    def _schedule(
+        self, room: RoomState, now: datetime
+    ) -> tuple[float, Mode, datetime | None, float | None]:
+        """Return (target now, mode, when it next changes, next target).
 
-        A schedule helper wins if one is picked; otherwise the comfort times
-        typed into the room's settings; with neither, always comfort.
+        The room's own day programmes win if any are typed in;
+        otherwise a schedule helper switches between comfort and eco;
+        with neither, the room stays at comfort.
         """
+        cfg = room.config
+        programmes = Programmes(room.programmes)
+        if not programmes.empty:
+            state = programme_state(dt_util.as_local(now), programmes)
+            if state is not None:
+                change = dt_util.as_utc(state.next_change) if state.next_change else None
+                return state.target, Mode.SCHEDULED, change, state.next_target
+
+        comfort = (room.comfort_temp, Mode.COMFORT, None, None)
         entity_id = cfg.get(CONF_SCHEDULE)
         if not entity_id:
-            try:
-                weekday = parse_periods(cfg.get(CONF_WEEKDAY_TIMES))
-                weekend = parse_periods(cfg.get(CONF_WEEKEND_TIMES))
-            except TimetableError:
-                return True, None  # rejected by the form, so not expected
-            if not weekday and not weekend:
-                return True, None
-            on, next_start = comfort_state(dt_util.as_local(now), weekday, weekend)
-            return on, dt_util.as_utc(next_start) if next_start else None
-        state = self.hass.states.get(entity_id)
-        if state is None:
-            return True, None
-        if state.state == STATE_ON:
-            return True, None
-        next_event = state.attributes.get("next_event")
+            return comfort
+        helper = self.hass.states.get(entity_id)
+        if helper is None or helper.state == STATE_ON:
+            return comfort
+        next_event = helper.attributes.get("next_event")
         if isinstance(next_event, str):
             next_event = dt_util.parse_datetime(next_event)
         if isinstance(next_event, datetime):
-            return False, dt_util.as_utc(next_event)
-        return False, None
+            return room.eco_temp, Mode.ECO, dt_util.as_utc(next_event), room.comfort_temp
+        return room.eco_temp, Mode.ECO, None, None
 
 
 def _to_float(value: Any) -> float | None:

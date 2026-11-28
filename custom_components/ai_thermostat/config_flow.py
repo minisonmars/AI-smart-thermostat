@@ -34,14 +34,13 @@ from .const import (
     CONF_NEST_ROOM,
     CONF_OPENINGS,
     CONF_OUTDOOR,
+    CONF_PROGRAM_PREFIX,
     CONF_RADIATOR_W,
     CONF_RETURN,
     CONF_SCHEDULE,
     CONF_TEMP_SENSOR,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
-    CONF_WEEKDAY_TIMES,
-    CONF_WEEKEND_TIMES,
     CONF_WINDOWS,
     DEFAULT_CALL_OFFSET,
     DEFAULT_COMFORT,
@@ -52,7 +51,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_ROOM,
 )
-from .timetable import TimetableError, parse_periods
+from .timetable import WEEKDAYS, TimetableError, parse_program
 
 
 def _temp_number(minimum: float, maximum: float, step: float = 0.5) -> selector.NumberSelector:
@@ -175,8 +174,7 @@ def _room_schema(defaults: dict[str, Any]) -> vol.Schema:
             opt(CONF_OPENINGS): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
             ),
-            opt(CONF_WEEKDAY_TIMES): selector.TextSelector(),
-            opt(CONF_WEEKEND_TIMES): selector.TextSelector(),
+            **{opt(CONF_PROGRAM_PREFIX + day): selector.TextSelector() for day in WEEKDAYS},
             opt(CONF_SCHEDULE): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="schedule")
             ),
@@ -229,11 +227,11 @@ def _validate_room(user_input: dict[str, Any], nest_room_taken: bool) -> dict[st
     errors: dict[str, str] = {}
     if user_input.get(CONF_NEST_ROOM) and nest_room_taken:
         errors[CONF_NEST_ROOM] = "nest_room_taken"
-    for key in (CONF_WEEKDAY_TIMES, CONF_WEEKEND_TIMES):
+    for key in (CONF_PROGRAM_PREFIX + day for day in WEEKDAYS):
         try:
-            parse_periods(user_input.get(key))
+            parse_program(user_input.get(key))
         except TimetableError:
-            errors[key] = "invalid_times"
+            errors[key] = "invalid_program"
     return errors
 
 

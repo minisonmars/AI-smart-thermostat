@@ -23,10 +23,10 @@ def inputs(**kw):
         now=NOW,
         temperature=17.0,
         outdoor=5.0,
-        comfort_temp=20.0,
-        eco_temp=16.0,
-        schedule_on=False,
-        next_comfort_start=None,
+        target=16.0,
+        mode=Mode.SCHEDULED,
+        next_change=None,
+        next_target=None,
         window_open_since=None,
         falling_fast=False,
         was_demanding=False,
@@ -36,45 +36,58 @@ def inputs(**kw):
     return RoomInputs(**base)
 
 
-def test_comfort_when_schedule_on():
-    d = decide_room(inputs(schedule_on=True), MODEL)
+def warm(**kw):
+    return inputs(target=20.0, mode=Mode.COMFORT, **kw)
+
+
+def test_follows_current_target():
+    d = decide_room(warm(), MODEL)
     assert d.mode is Mode.COMFORT and d.target == 20.0 and d.demand
 
 
-def test_eco_when_schedule_off_and_far_from_next_start():
-    d = decide_room(inputs(next_comfort_start=NOW + timedelta(hours=8)), MODEL)
-    assert d.mode is Mode.ECO and d.target == 16.0 and not d.demand
+def test_stays_low_when_next_warm_step_is_far_off():
+    d = decide_room(inputs(next_change=NOW + timedelta(hours=8), next_target=20.0), MODEL)
+    assert d.mode is Mode.SCHEDULED and d.target == 16.0 and not d.demand
 
 
-def test_preheats_using_learned_time():
-    d = decide_room(inputs(), MODEL)
+def test_preheats_for_a_warmer_step_using_learned_time():
+    d = decide_room(inputs(next_target=20.0), MODEL)
     minutes = d.preheat_minutes
     assert minutes and minutes > 0
-    soon = decide_room(inputs(next_comfort_start=NOW + timedelta(minutes=minutes)), MODEL)
-    assert soon.mode is Mode.PREHEAT and soon.demand
-    later = decide_room(inputs(next_comfort_start=NOW + timedelta(minutes=minutes * 2 + 30)), MODEL)
-    assert later.mode is Mode.ECO
+    soon = decide_room(
+        inputs(next_change=NOW + timedelta(minutes=minutes), next_target=20.0), MODEL
+    )
+    assert soon.mode is Mode.PREHEAT and soon.target == 20.0 and soon.demand
+    later = decide_room(
+        inputs(next_change=NOW + timedelta(minutes=minutes * 2 + 30), next_target=20.0), MODEL
+    )
+    assert later.mode is Mode.SCHEDULED
+
+
+def test_no_preheat_before_a_cooler_step():
+    d = decide_room(
+        warm(next_change=NOW + timedelta(minutes=5), next_target=16.0, temperature=19.0), MODEL
+    )
+    assert d.mode is Mode.COMFORT and d.target == 20.0
 
 
 def test_window_open_after_delay():
-    just_opened = decide_room(inputs(schedule_on=True, window_open_since=NOW), MODEL)
+    just_opened = decide_room(warm(window_open_since=NOW), MODEL)
     assert just_opened.mode is Mode.COMFORT
-    opened = decide_room(
-        inputs(schedule_on=True, window_open_since=NOW - timedelta(minutes=3)), MODEL
-    )
+    opened = decide_room(warm(window_open_since=NOW - timedelta(minutes=3)), MODEL)
     assert opened.mode is Mode.WINDOW_OPEN and opened.target == FROST_TEMP
     assert not opened.demand
 
 
 def test_hysteresis():
-    on = inputs(schedule_on=True, temperature=19.9)
+    on = warm(temperature=19.9)
     assert not decide_room(on, MODEL).demand  # within 0.2 below: not yet
     on.was_demanding = True
     assert decide_room(on, MODEL).demand  # keep going until 20.1
 
 
 def test_disabled_room_only_frost_protects():
-    assert not decide_room(inputs(enabled=False, schedule_on=True), MODEL).demand
+    assert not decide_room(warm(enabled=False), MODEL).demand
     assert decide_room(inputs(enabled=False, temperature=6.0), MODEL).demand
 
 

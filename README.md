@@ -14,7 +14,8 @@ Assistant `climate` thermostat that fires the boiler) and your TRVs.
 ## What it does
 
 * Learns each room's heat-up rate and heat loss from its own sensors.
-* Pre-heats each room so it reaches comfort just as its schedule starts.
+* Follows a Nest-style programme for each day of the week, and pre-heats
+  each room so it reaches every warmer step on time.
 * Drops a room to frost protection when a window or door is left open.
 * Sets your TRVs, and passes them the room temperature if they accept one
   (Sonoff TRVZB does).
@@ -52,13 +53,16 @@ Then restart Home Assistant.
    optionally, the ebusd flow and return temperature sensors.
 2. On the integration's page, choose **Add room** for each room. Pick its
    temperature sensor and, if it has them, its TRVs, the TRVs' external
-   temperature inputs and its window and door sensors. Type the times you
-   want it warm, for example `06:30-08:00, 17:00-22:00` for weekdays and
-   `08:00-22:00` for weekends; it pre-heats so the room is warm by the start
-   time. (A Home Assistant schedule helper can be picked instead.) Tick "The boiler thermostat is in this
+   temperature inputs and its window and door sensors. Type a programme
+   for each day the way the Nest shows it: from each time, the temperature to
+   aim for, for example `06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5`. The
+   last step carries on overnight. A blank day copies the day before, so
+   filling in only Monday and Saturday gives a weekday and a weekend pattern.
+   (With every day blank, a schedule helper can switch between the comfort and
+   eco temperatures instead.) Tick "The boiler thermostat is in this
    room" for the room the Nest is in.
 3. Leave **AI control** off for a week. Watch each room's *Mode*, *Target
-   temperature*, *Heat demand* and *Time to reach comfort*.
+   temperature*, *Heat demand* and *Time to reach next target*.
 4. Turn **AI control** on.
 
 ## Entities
@@ -66,7 +70,7 @@ Then restart Home Assistant.
 House: `switch.…_ai_control`, `sensor.…_thermostat_setpoint`.
 
 Per room: comfort and eco temperature numbers, a heating on/off switch,
-and sensors for target, mode, heat demand, time to reach comfort, learned
+and sensors for target, mode, heat demand, time to reach the next target, learned
 heat-up rate, learned heat loss and model confidence.
 
 ## Development

@@ -47,7 +47,7 @@
       },
       "error": {
         "nest_room_taken": "Another room is already marked as the thermostat's room.",
-        "invalid_times": "Write times like 06:30-08:00, 17:00-22:00 (24-hour clock, separated by commas)."
+        "invalid_program": "Write each step as a time and a temperature, like 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5 (24-hour clock, separated by commas)."
       },
       "step": {
         "user": {
@@ -59,9 +59,14 @@
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
-            "weekday_comfort_times": "Weekday comfort times (Mon–Fri)",
-            "weekend_comfort_times": "Weekend comfort times (Sat–Sun)",
-            "schedule": "Comfort schedule helper (instead of times)",
+            "program_mon": "Monday",
+            "program_tue": "Tuesday",
+            "program_wed": "Wednesday",
+            "program_thu": "Thursday",
+            "program_fri": "Friday",
+            "program_sat": "Saturday",
+            "program_sun": "Sunday",
+            "schedule": "Comfort schedule helper (if no day programmes)",
             "comfort_temp": "Comfort temperature",
             "eco_temp": "Eco temperature",
             "floor_area": "Floor area",
@@ -71,10 +76,10 @@
             "nest_in_this_room": "The boiler thermostat is in this room"
           },
           "data_description": {
+            "program_mon": "Like the Nest: from each time, aim for that temperature, e.g. 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5. The last step carries on overnight. It pre-heats so each warmer step is reached on time.",
+            "program_tue": "Leave a day blank to copy the day before it (so fill in Monday and Saturday only to get a weekday and weekend pattern).",
+            "schedule": "Optional. Used only if every day is blank: on = comfort temperature, off = eco temperature.",
             "trv_external_temperature": "For Sonoff TRVZB this is the 'External temperature input' number from Zigbee2MQTT. Also set the TRV's temperature sensor to external.",
-            "weekday_comfort_times": "When the room should be warm, e.g. 06:30-08:00, 17:00-22:00. It pre-heats so it is warm by the start time. Leave both blank for comfort all day.",
-            "weekend_comfort_times": "e.g. 08:00-22:00",
-            "schedule": "Optional. If picked, this schedule helper is used instead of the times above.",
             "radiator_watts": "Leave empty if unknown."
           }
         },
@@ -86,9 +91,14 @@
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
-            "weekday_comfort_times": "Weekday comfort times (Mon–Fri)",
-            "weekend_comfort_times": "Weekend comfort times (Sat–Sun)",
-            "schedule": "Comfort schedule helper (instead of times)",
+            "program_mon": "Monday",
+            "program_tue": "Tuesday",
+            "program_wed": "Wednesday",
+            "program_thu": "Thursday",
+            "program_fri": "Friday",
+            "program_sat": "Saturday",
+            "program_sun": "Sunday",
+            "schedule": "Comfort schedule helper (if no day programmes)",
             "comfort_temp": "Comfort temperature",
             "eco_temp": "Eco temperature",
             "floor_area": "Floor area",
@@ -96,6 +106,11 @@
             "windows": "Number of windows",
             "external_doors": "Number of outside doors",
             "nest_in_this_room": "The boiler thermostat is in this room"
+          },
+          "data_description": {
+            "program_mon": "Like the Nest: from each time, aim for that temperature, e.g. 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5. The last step carries on overnight. It pre-heats so each warmer step is reached on time.",
+            "program_tue": "Leave a day blank to copy the day before it (so fill in Monday and Saturday only to get a weekday and weekend pattern).",
+            "schedule": "Optional. Used only if every day is blank: on = comfort temperature, off = eco temperature."
           }
         }
       }
@@ -103,17 +118,26 @@
   },
   "entity": {
     "number": {
-      "comfort_temp": { "name": "Comfort temperature" },
-      "eco_temp": { "name": "Eco temperature" }
+      "comfort_temp": {
+        "name": "Comfort temperature"
+      },
+      "eco_temp": {
+        "name": "Eco temperature"
+      }
     },
     "sensor": {
-      "nest_setpoint": { "name": "Thermostat setpoint" },
-      "target": { "name": "Target temperature" },
+      "nest_setpoint": {
+        "name": "Thermostat setpoint"
+      },
+      "target": {
+        "name": "Target temperature"
+      },
       "mode": {
         "name": "Mode",
         "state": {
           "comfort": "Comfort",
           "eco": "Eco",
+          "scheduled": "Following programme",
           "preheat": "Pre-heating",
           "window_open": "Window open",
           "off": "Off"
@@ -121,18 +145,37 @@
       },
       "heat_demand": {
         "name": "Heat demand",
-        "state": { "on": "Calling for heat", "off": "Satisfied" }
+        "state": {
+          "on": "Calling for heat",
+          "off": "Satisfied"
+        }
       },
-      "preheat_time": { "name": "Time to reach comfort" },
-      "heat_up_rate": { "name": "Learned heat-up rate" },
-      "heat_loss": { "name": "Learned heat loss" },
-      "heat_loss_w_per_k": { "name": "Learned heat loss per degree" },
-      "design_heat_load": { "name": "Heat needed on a cold day" },
-      "model_confidence": { "name": "Model confidence" }
+      "preheat_time": {
+        "name": "Time to reach next target"
+      },
+      "heat_up_rate": {
+        "name": "Learned heat-up rate"
+      },
+      "heat_loss": {
+        "name": "Learned heat loss"
+      },
+      "heat_loss_w_per_k": {
+        "name": "Learned heat loss per degree"
+      },
+      "design_heat_load": {
+        "name": "Heat needed on a cold day"
+      },
+      "model_confidence": {
+        "name": "Model confidence"
+      }
     },
     "switch": {
-      "control": { "name": "AI control" },
-      "room_enabled": { "name": "Heating" }
+      "control": {
+        "name": "AI control"
+      },
+      "room_enabled": {
+        "name": "Heating"
+      }
     }
   }
 }
