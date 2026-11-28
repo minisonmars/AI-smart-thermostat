@@ -118,6 +118,12 @@ HOUSE_SENSORS = (
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         value=lambda h: h.nest_setpoint,
     ),
+    HouseSensorDescription(
+        key="away_recovery",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value=lambda h: h.away_minutes,
+    ),
 )
 
 

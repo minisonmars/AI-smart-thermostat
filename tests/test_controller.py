@@ -130,3 +130,25 @@ def test_nest_capped():
 def test_round_half():
     assert round_half(20.24) == 20.0
     assert round_half(20.26) == 20.5
+
+
+def test_away_sets_back_only_as_far_as_it_can_recover():
+    room = warm(temperature=20.0)
+    near = decide_room(warm(temperature=20.0, away_hours=0.0, away_floor=16.0), MODEL)
+    assert near.mode is Mode.COMFORT and near.target == 20.0  # no time: no setback
+    half = decide_room(warm(temperature=20.0, away_hours=0.5, away_floor=16.0), MODEL)
+    assert half.mode is Mode.AWAY and 16.0 < half.target < 20.0
+    # From the away target the model can get back to 20 within the time allowed.
+    assert MODEL.hours_to_reach(half.target, 20.0, room.outdoor, 1.0) <= 0.5
+    far = decide_room(warm(temperature=20.0, away_hours=5.0, away_floor=16.0), MODEL)
+    assert far.mode is Mode.AWAY and far.target == 16.0  # never below eco
+
+
+def test_away_never_raises_target_or_beats_open_window():
+    low = decide_room(inputs(away_hours=1.0, away_floor=17.0), MODEL)
+    assert low.target == 16.0 and low.mode is Mode.SCHEDULED
+    opened = decide_room(
+        warm(away_hours=1.0, away_floor=16.0, window_open_since=NOW - timedelta(minutes=5)),
+        MODEL,
+    )
+    assert opened.mode is Mode.WINDOW_OPEN

@@ -28,6 +28,7 @@ class Mode(StrEnum):
     ECO = "eco"
     SCHEDULED = "scheduled"
     PREHEAT = "preheat"
+    AWAY = "away"
     WINDOW_OPEN = "window_open"
     OFF = "off"
 
@@ -46,6 +47,8 @@ class RoomInputs:
     was_demanding: bool
     typical_input: float  # usual heating input u when heating, 0..1
     enabled: bool = True
+    away_hours: float | None = None  # everyone out: hours of heating allowed to recover
+    away_floor: float | None = None  # never set back below this (the eco temperature)
 
 
 @dataclass
@@ -84,6 +87,11 @@ def decide_room(inputs: RoomInputs, model: RoomModel) -> RoomDecision:
     else:
         mode, target = inputs.mode, inputs.target
 
+    if inputs.away_hours is not None and inputs.away_floor is not None:
+        away = _away_target(inputs, model, target)
+        if away < target:
+            mode, target = Mode.AWAY, away
+
     if temp is None:
         # No reading: hold the target on the TRV but do not call the boiler.
         return RoomDecision(mode, target, False, preheat_minutes)
@@ -106,6 +114,14 @@ def _should_preheat(inputs: RoomInputs, preheat_minutes: float | None) -> bool:
         lead = timedelta(minutes=preheat_minutes) * PREHEAT_SAFETY + PREHEAT_MARGIN
         lead = min(lead, MAX_PREHEAT)
     return inputs.now >= start - lead
+
+
+def _away_target(inputs: RoomInputs, model: RoomModel, target: float) -> float:
+    """Let the room cool, but only as far as it can recover from in time."""
+    hours = inputs.away_hours / PREHEAT_SAFETY  # same safety factor as pre-heat
+    low = model.lowest_start(target, inputs.outdoor, max(0.1, inputs.typical_input), hours)
+    low = math.ceil(low * 10) / 10
+    return min(target, max(inputs.away_floor, low))
 
 
 def _frost_demand(temp: float | None) -> bool:

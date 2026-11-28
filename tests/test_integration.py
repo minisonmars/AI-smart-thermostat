@@ -1,5 +1,7 @@
 """End to end: set up in Home Assistant, add a room, run the loop."""
 
+from datetime import timedelta
+
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
@@ -130,7 +132,6 @@ def _one(entity_id):
 
 
 async def test_sudden_drop_holds_window_open(hass: HomeAssistant, freezer) -> None:
-    from datetime import timedelta
 
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
@@ -189,6 +190,49 @@ async def test_day_programmes(hass: HomeAssistant, freezer) -> None:
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) == 21.0
+
+
+async def test_away_when_everyone_is_out(hass: HomeAssistant, freezer) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    freezer.move_to("2026-12-01 12:00:00+00:00")
+    set_states(hass, bedroom=20.0)
+    for person, miles in (("ben", "40.0"), ("corrine", "0.0")):
+        hass.states.async_set(f"sensor.{person}_distance", miles, {"unit_of_measurement": "mi"})
+    house = {
+        **HOUSE,
+        "occupant_distance_sensors": ["sensor.ben_distance", "sensor.corrine_distance"],
+        "travel_speed_mph": 30,
+        "travel_margin": 30,
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=house,
+        subentries_data=[
+            ConfigSubentryData(data=ROOM, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
+
+    # Corrine leaves too; after 15 minutes the house counts as empty.
+    hass.states.async_set("sensor.corrine_distance", "60.0", {"unit_of_measurement": "mi"})
+    for _ in range(4):
+        freezer.tick(timedelta(minutes=5, seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "away"
+    # 40 miles at 30 mph = 80 minutes, less the 30 minute margin.
+    assert float(hass.states.get("sensor.ai_smart_thermostat_away_recovery_time").state) == 50
+    assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) < 20.0
+
+    hass.states.async_set("sensor.ben_distance", "0.0", {"unit_of_measurement": "mi"})
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
 
 
 async def test_room_form_rejects_bad_programme(hass: HomeAssistant) -> None:

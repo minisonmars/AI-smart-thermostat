@@ -15,10 +15,16 @@
           "idle_setpoint": "Thermostat setpoint when nothing needs heat",
           "call_offset": "How far above its own reading to set the thermostat to call for heat",
           "max_setpoint": "Highest setpoint ever sent to the thermostat",
-          "min_nest_interval": "Minimum minutes between thermostat changes"
+          "min_nest_interval": "Minimum minutes between thermostat changes",
+          "occupant_distance_sensors": "Distance from home, one per person",
+          "travel_speed_mph": "Average speed travelling home",
+          "travel_margin": "Travel margin"
         },
         "data_description": {
-          "call_offset": "Smaller keeps the boiler flow temperature lower, which is more efficient but heats more slowly."
+          "call_offset": "Smaller keeps the boiler flow temperature lower, which is more efficient but heats more slowly.",
+          "occupant_distance_sensors": "Optional. From the Proximity integration. When everyone has been out for 15 minutes, rooms cool down, but only as far as they can recover from before the nearest person could be home.",
+          "travel_speed_mph": "Used to turn distance into travel time.",
+          "travel_margin": "Taken off the travel time: time to notice someone is heading home, plus being warm before they arrive."
         }
       }
     }
@@ -31,7 +37,15 @@
           "idle_setpoint": "Thermostat setpoint when nothing needs heat",
           "call_offset": "How far above its own reading to set the thermostat to call for heat",
           "max_setpoint": "Highest setpoint ever sent to the thermostat",
-          "min_nest_interval": "Minimum minutes between thermostat changes"
+          "min_nest_interval": "Minimum minutes between thermostat changes",
+          "occupant_distance_sensors": "Distance from home, one per person",
+          "travel_speed_mph": "Average speed travelling home",
+          "travel_margin": "Travel margin"
+        },
+        "data_description": {
+          "occupant_distance_sensors": "Optional. From the Proximity integration. When everyone has been out for 15 minutes, rooms cool down, but only as far as they can recover from before the nearest person could be home.",
+          "travel_speed_mph": "Used to turn distance into travel time.",
+          "travel_margin": "Taken off the travel time: time to notice someone is heading home, plus being warm before they arrive."
         }
       }
     }
@@ -140,7 +154,8 @@
           "scheduled": "Following programme",
           "preheat": "Pre-heating",
           "window_open": "Window open",
-          "off": "Off"
+          "off": "Off",
+          "away": "Away"
         }
       },
       "heat_demand": {
@@ -167,6 +182,9 @@
       },
       "model_confidence": {
         "name": "Model confidence"
+      },
+      "away_recovery": {
+        "name": "Away recovery time"
       }
     },
     "switch": {

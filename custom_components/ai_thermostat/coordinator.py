@@ -27,13 +27,22 @@ from homeassistant.components.climate import (
     DOMAIN as CLIMATE_DOMAIN,
 )
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_TEMPERATURE,
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
+    UnitOfLength,
+)
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import DistanceConverter
 
 from .const import (
+    AWAY_DELAY,
     CONF_AREA_M2,
     CONF_CALL_OFFSET,
     CONF_COMFORT,
@@ -46,6 +55,7 @@ from .const import (
     CONF_NAME,
     CONF_NEST,
     CONF_NEST_ROOM,
+    CONF_OCCUPANT_DISTANCES,
     CONF_OPENINGS,
     CONF_OUTDOOR,
     CONF_PROGRAM_PREFIX,
@@ -53,6 +63,8 @@ from .const import (
     CONF_RETURN,
     CONF_SCHEDULE,
     CONF_TEMP_SENSOR,
+    CONF_TRAVEL_MARGIN,
+    CONF_TRAVEL_SPEED,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
     CONF_WINDOWS,
@@ -60,7 +72,10 @@ from .const import (
     DEFAULT_IDLE_SETPOINT,
     DEFAULT_MAX_SETPOINT,
     DEFAULT_MIN_NEST_INTERVAL,
+    DEFAULT_TRAVEL_MARGIN,
+    DEFAULT_TRAVEL_SPEED,
     DOMAIN,
+    HOME_RADIUS_KM,
     STORAGE_VERSION,
     SUBENTRY_ROOM,
     UPDATE_INTERVAL,
@@ -143,6 +158,7 @@ class HouseData:
     boiler_firing: bool = False
     nest_setpoint: float | None = None
     control_enabled: bool = False
+    away_minutes: float | None = None  # everyone out: minutes allowed to recover
 
 
 class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
@@ -163,6 +179,7 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         )
         self.house = HouseData()
         self._last_nest_change: datetime | None = None
+        self._away_since: datetime | None = None
 
     # ----------------------------------------------------------------- setup
 
@@ -251,9 +268,11 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         flow = self._float_state(settings.get(CONF_FLOW))
         ret = self._float_state(settings.get(CONF_RETURN))
         outdoor = house.outdoor if house.outdoor is not None else 5.0
+        away_hours = self._away_hours(settings, now)
+        house.away_minutes = round(away_hours * 60) if away_hours is not None else None
 
         for room in house.rooms.values():
-            self._learn_and_decide(room, now, outdoor, house.boiler_firing, flow, ret)
+            self._learn_and_decide(room, now, outdoor, house.boiler_firing, flow, ret, away_hours)
 
         # Work out the Nest setpoint even when only observing, so it can be
         # compared with what the Nest is actually doing.
@@ -274,6 +293,7 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         firing: bool,
         flow: float | None,
         ret: float | None,
+        away_hours: float | None,
     ) -> None:
         cfg = room.config
         temp = self._float_state(cfg[CONF_TEMP_SENSOR])
@@ -312,6 +332,8 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
                 was_demanding=was_demanding,
                 typical_input=room.typical_input,
                 enabled=room.enabled,
+                away_hours=away_hours,
+                away_floor=room.eco_temp,
             ),
             room.model,
         )
@@ -437,6 +459,47 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
             if (state := self.hass.states.get(entity_id)) and state.state == STATE_ON
         ]
         return min(opened) if opened else None
+
+    def _away_hours(self, settings: dict[str, Any], now: datetime) -> float | None:
+        """Hours of heating allowed while everyone is out, or None if someone is in.
+
+        Based on how long the nearest person would take to get home, less a
+        margin for noticing they have set off and for being warm early. A
+        sensor that cannot be read counts as someone at home.
+        """
+        sensors = settings.get(CONF_OCCUPANT_DISTANCES) or []
+        nearest_km: float | None = None
+        for entity_id in sensors:
+            km = self._distance_km(entity_id)
+            if km is None or km <= HOME_RADIUS_KM:
+                nearest_km = None
+                break
+            nearest_km = km if nearest_km is None else min(nearest_km, km)
+        if nearest_km is None:
+            self._away_since = None
+            return None
+        if self._away_since is None:
+            self._away_since = now
+        if now - self._away_since < AWAY_DELAY:
+            return None
+        speed_kmh = DistanceConverter.convert(
+            float(settings.get(CONF_TRAVEL_SPEED, DEFAULT_TRAVEL_SPEED)),
+            UnitOfLength.MILES,
+            UnitOfLength.KILOMETERS,
+        )
+        margin = float(settings.get(CONF_TRAVEL_MARGIN, DEFAULT_TRAVEL_MARGIN)) / 60
+        return max(0.0, nearest_km / max(1.0, speed_kmh) - margin)
+
+    def _distance_km(self, entity_id: str) -> float | None:
+        state = self.hass.states.get(entity_id)
+        value = _to_float(state.state) if state else None
+        if value is None:
+            return None
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT, UnitOfLength.KILOMETERS)
+        try:
+            return DistanceConverter.convert(value, unit, UnitOfLength.KILOMETERS)
+        except Exception:  # noqa: BLE001 - unknown unit: assume someone is home
+            return None
 
     def _schedule(
         self, room: RoomState, now: datetime

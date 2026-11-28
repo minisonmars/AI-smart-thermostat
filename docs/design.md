@@ -48,6 +48,15 @@ week or two of heating.
   or a fall faster than 3 °C/h while not heating, drops the room to frost
   protection (7 °C). A sudden fall is treated as an open window for 15
   minutes.
+* **Away setback.** When every occupant's Proximity distance has been over
+  200 m for 15 minutes, the nearest person's travel time home is estimated
+  (distance ÷ average speed, default 30 mph) less a margin (default 30
+  minutes, to notice they have set off and to be warm early). Each room is
+  then allowed to cool to the lowest temperature it can recover from in that
+  time (÷1.15 safety), never below its eco temperature. As people get nearer
+  the allowed time shrinks, so the rooms warm up on the way home. A distance
+  sensor that cannot be read counts as someone at home. Phones only report
+  location every few minutes, so the margin matters.
 * **Visibility.** The learned heat-up rate, heat loss and time to reach
   comfort are exposed as sensors, so you can see which rooms are leaky or
   under-radiatored.
@@ -110,7 +119,6 @@ start: if Home Assistant stops, the Nest keeps working on its last setpoint.
   pre-heat.
 * Learn the solar gain per room (sunny rooms need less heat in the afternoon).
 * Valve position control (TRVZB "valve opening degree") for finer balancing.
-* Away mode from presence.
 
 ## Notes on the information used
 

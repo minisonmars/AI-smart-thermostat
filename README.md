@@ -16,6 +16,9 @@ Assistant `climate` thermostat that fires the boiler) and your TRVs.
 * Learns each room's heat-up rate and heat loss from its own sensors.
 * Follows a Nest-style programme for each day of the week, and pre-heats
   each room so it reaches every warmer step on time.
+* Lets rooms cool down while everyone is out, but only as far as each room
+  can recover from before the nearest person could be home (uses Proximity
+  distance sensors). Never below the room's eco temperature.
 * Drops a room to frost protection when a window or door is left open.
 * Sets your TRVs, and passes them the room temperature if they accept one
   (Sonoff TRVZB does).
@@ -50,7 +53,9 @@ Then restart Home Assistant.
 
 1. **Settings → Devices & services → Add integration → AI Smart Thermostat.**
    Pick the Nest, an outdoor temperature (sensor or weather entity) and,
-   optionally, the ebusd flow and return temperature sensors.
+   optionally, the ebusd flow and return temperature sensors. For away mode,
+   also pick each person's *distance* sensor from the Proximity integration;
+   this can be added later under **Configure**.
 2. On the integration's page, choose **Add room** for each room. Pick its
    temperature sensor and, if it has them, its TRVs, the TRVs' external
    temperature inputs and its window and door sensors. Type a programme
@@ -67,7 +72,8 @@ Then restart Home Assistant.
 
 ## Entities
 
-House: `switch.…_ai_control`, `sensor.…_thermostat_setpoint`.
+House: `switch.…_ai_control`, `sensor.…_thermostat_setpoint`,
+`sensor.…_away_recovery_time` (heating time allowed while everyone is out).
 
 Per room: comfort and eco temperature numbers, a heating on/off switch,
 and sensors for target, mode, heat demand, time to reach the next target, learned

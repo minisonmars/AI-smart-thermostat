@@ -32,6 +32,7 @@ from .const import (
     CONF_NAME,
     CONF_NEST,
     CONF_NEST_ROOM,
+    CONF_OCCUPANT_DISTANCES,
     CONF_OPENINGS,
     CONF_OUTDOOR,
     CONF_PROGRAM_PREFIX,
@@ -39,6 +40,8 @@ from .const import (
     CONF_RETURN,
     CONF_SCHEDULE,
     CONF_TEMP_SENSOR,
+    CONF_TRAVEL_MARGIN,
+    CONF_TRAVEL_SPEED,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
     CONF_WINDOWS,
@@ -48,6 +51,8 @@ from .const import (
     DEFAULT_IDLE_SETPOINT,
     DEFAULT_MAX_SETPOINT,
     DEFAULT_MIN_NEST_INTERVAL,
+    DEFAULT_TRAVEL_MARGIN,
+    DEFAULT_TRAVEL_SPEED,
     DOMAIN,
     SUBENTRY_ROOM,
 )
@@ -66,8 +71,34 @@ def _temp_number(minimum: float, maximum: float, step: float = 0.5) -> selector.
     )
 
 
+def _whole_number(minimum: int, maximum: int, unit: str) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=minimum,
+            max=maximum,
+            step=1,
+            unit_of_measurement=unit,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+
+
 def _house_tuning_schema(defaults: dict[str, Any]) -> dict:
+    occupants = defaults.get(CONF_OCCUPANT_DISTANCES)
     return {
+        vol.Optional(
+            CONF_OCCUPANT_DISTANCES,
+            description={"suggested_value": occupants} if occupants else None,
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor", device_class="distance", multiple=True)
+        ),
+        vol.Required(
+            CONF_TRAVEL_SPEED, default=defaults.get(CONF_TRAVEL_SPEED, DEFAULT_TRAVEL_SPEED)
+        ): _whole_number(5, 70, "mph"),
+        vol.Required(
+            CONF_TRAVEL_MARGIN,
+            default=defaults.get(CONF_TRAVEL_MARGIN, DEFAULT_TRAVEL_MARGIN),
+        ): _whole_number(0, 120, "min"),
         vol.Required(
             CONF_IDLE_SETPOINT,
             default=defaults.get(CONF_IDLE_SETPOINT, DEFAULT_IDLE_SETPOINT),
