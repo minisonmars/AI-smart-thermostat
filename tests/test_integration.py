@@ -1,5 +1,7 @@
 """End to end: set up in Home Assistant, add a room, run the loop."""
 
+from datetime import timedelta
+
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
@@ -130,7 +132,6 @@ def _one(entity_id):
 
 
 async def test_sudden_drop_holds_window_open(hass: HomeAssistant, freezer) -> None:
-    from datetime import timedelta
 
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
@@ -158,3 +159,90 @@ async def test_sudden_drop_holds_window_open(hass: HomeAssistant, freezer) -> No
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.bedroom_heating_mode").state == "window_open"
+
+
+async def test_day_programmes(hass: HomeAssistant, freezer) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    await hass.config.async_set_time_zone("Europe/London")
+    freezer.move_to("2026-12-01 12:00:00+00:00")  # Tuesday midday
+    set_states(hass, bedroom=19.0)
+    room = {
+        **ROOM,
+        "program_mon": "06:00 22.5, 08:00 16, 17:00 22.5, 21:30 20.5",
+        "program_wed": "07:00 21, 22:00 18",
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(data=room, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    # Tuesday is blank, so it copies Monday.
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "scheduled"
+    assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) == 16.0
+
+    freezer.move_to("2026-12-02 12:00:00+00:00")  # Wednesday has its own
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) == 21.0
+
+
+async def test_away_when_everyone_is_out(hass: HomeAssistant, freezer) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    freezer.move_to("2026-12-01 12:00:00+00:00")
+    set_states(hass, bedroom=20.0)
+    for person, miles in (("ben", "40.0"), ("corrine", "0.0")):
+        hass.states.async_set(f"sensor.{person}_distance", miles, {"unit_of_measurement": "mi"})
+    house = {
+        **HOUSE,
+        "occupant_distance_sensors": ["sensor.ben_distance", "sensor.corrine_distance"],
+        "travel_speed_mph": 30,
+        "travel_margin": 30,
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=house,
+        subentries_data=[
+            ConfigSubentryData(data=ROOM, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
+
+    # Corrine leaves too; after 15 minutes the house counts as empty.
+    hass.states.async_set("sensor.corrine_distance", "60.0", {"unit_of_measurement": "mi"})
+    for _ in range(4):
+        freezer.tick(timedelta(minutes=5, seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "away"
+    # 40 miles at 30 mph = 80 minutes, less the 30 minute margin.
+    assert float(hass.states.get("sensor.ai_smart_thermostat_away_recovery_time").state) == 50
+    assert float(hass.states.get("sensor.bedroom_heating_target_temperature").state) < 20.0
+
+    hass.states.async_set("sensor.ben_distance", "0.0", {"unit_of_measurement": "mi"})
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.bedroom_heating_mode").state == "comfort"
+
+
+async def test_room_form_rejects_bad_programme(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=HOUSE)
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "room"), context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**ROOM, "program_thu": "6 till 8"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"program_thu": "invalid_program"}

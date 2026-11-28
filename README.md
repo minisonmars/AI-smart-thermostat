@@ -14,7 +14,11 @@ Assistant `climate` thermostat that fires the boiler) and your TRVs.
 ## What it does
 
 * Learns each room's heat-up rate and heat loss from its own sensors.
-* Pre-heats each room so it reaches comfort just as its schedule starts.
+* Follows a Nest-style programme for each day of the week, and pre-heats
+  each room so it reaches every warmer step on time.
+* Lets rooms cool down while everyone is out, but only as far as each room
+  can recover from before the nearest person could be home (uses Proximity
+  distance sensors). Never below the room's eco temperature.
 * Drops a room to frost protection when a window or door is left open.
 * Sets your TRVs, and passes them the room temperature if they accept one
   (Sonoff TRVZB does).
@@ -49,22 +53,30 @@ Then restart Home Assistant.
 
 1. **Settings → Devices & services → Add integration → AI Smart Thermostat.**
    Pick the Nest, an outdoor temperature (sensor or weather entity) and,
-   optionally, the ebusd flow and return temperature sensors.
+   optionally, the ebusd flow and return temperature sensors. For away mode,
+   also pick each person's *distance* sensor from the Proximity integration;
+   this can be added later under **Configure**.
 2. On the integration's page, choose **Add room** for each room. Pick its
    temperature sensor and, if it has them, its TRVs, the TRVs' external
-   temperature inputs, its window and door sensors and a comfort schedule
-   (a Home Assistant schedule helper). Tick "The boiler thermostat is in this
+   temperature inputs and its window and door sensors. Type a programme
+   for each day the way the Nest shows it: from each time, the temperature to
+   aim for, for example `06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5`. The
+   last step carries on overnight. A blank day copies the day before, so
+   filling in only Monday and Saturday gives a weekday and a weekend pattern.
+   (With every day blank, a schedule helper can switch between the comfort and
+   eco temperatures instead.) Tick "The boiler thermostat is in this
    room" for the room the Nest is in.
 3. Leave **AI control** off for a week. Watch each room's *Mode*, *Target
-   temperature*, *Heat demand* and *Time to reach comfort*.
+   temperature*, *Heat demand* and *Time to reach next target*.
 4. Turn **AI control** on.
 
 ## Entities
 
-House: `switch.…_ai_control`, `sensor.…_thermostat_setpoint`.
+House: `switch.…_ai_control`, `sensor.…_thermostat_setpoint`,
+`sensor.…_away_recovery_time` (heating time allowed while everyone is out).
 
 Per room: comfort and eco temperature numbers, a heating on/off switch,
-and sensors for target, mode, heat demand, time to reach comfort, learned
+and sensors for target, mode, heat demand, time to reach the next target, learned
 heat-up rate, learned heat loss and model confidence.
 
 ## Development

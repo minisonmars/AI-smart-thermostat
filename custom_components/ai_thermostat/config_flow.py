@@ -32,12 +32,16 @@ from .const import (
     CONF_NAME,
     CONF_NEST,
     CONF_NEST_ROOM,
+    CONF_OCCUPANT_DISTANCES,
     CONF_OPENINGS,
     CONF_OUTDOOR,
+    CONF_PROGRAM_PREFIX,
     CONF_RADIATOR_W,
     CONF_RETURN,
     CONF_SCHEDULE,
     CONF_TEMP_SENSOR,
+    CONF_TRAVEL_MARGIN,
+    CONF_TRAVEL_SPEED,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
     CONF_WINDOWS,
@@ -47,9 +51,12 @@ from .const import (
     DEFAULT_IDLE_SETPOINT,
     DEFAULT_MAX_SETPOINT,
     DEFAULT_MIN_NEST_INTERVAL,
+    DEFAULT_TRAVEL_MARGIN,
+    DEFAULT_TRAVEL_SPEED,
     DOMAIN,
     SUBENTRY_ROOM,
 )
+from .timetable import WEEKDAYS, TimetableError, parse_program
 
 
 def _temp_number(minimum: float, maximum: float, step: float = 0.5) -> selector.NumberSelector:
@@ -64,8 +71,34 @@ def _temp_number(minimum: float, maximum: float, step: float = 0.5) -> selector.
     )
 
 
+def _whole_number(minimum: int, maximum: int, unit: str) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=minimum,
+            max=maximum,
+            step=1,
+            unit_of_measurement=unit,
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+
+
 def _house_tuning_schema(defaults: dict[str, Any]) -> dict:
+    occupants = defaults.get(CONF_OCCUPANT_DISTANCES)
     return {
+        vol.Optional(
+            CONF_OCCUPANT_DISTANCES,
+            description={"suggested_value": occupants} if occupants else None,
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor", device_class="distance", multiple=True)
+        ),
+        vol.Required(
+            CONF_TRAVEL_SPEED, default=defaults.get(CONF_TRAVEL_SPEED, DEFAULT_TRAVEL_SPEED)
+        ): _whole_number(5, 70, "mph"),
+        vol.Required(
+            CONF_TRAVEL_MARGIN,
+            default=defaults.get(CONF_TRAVEL_MARGIN, DEFAULT_TRAVEL_MARGIN),
+        ): _whole_number(0, 120, "min"),
         vol.Required(
             CONF_IDLE_SETPOINT,
             default=defaults.get(CONF_IDLE_SETPOINT, DEFAULT_IDLE_SETPOINT),
@@ -172,6 +205,7 @@ def _room_schema(defaults: dict[str, Any]) -> vol.Schema:
             opt(CONF_OPENINGS): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
             ),
+            **{opt(CONF_PROGRAM_PREFIX + day): selector.TextSelector() for day in WEEKDAYS},
             opt(CONF_SCHEDULE): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="schedule")
             ),
@@ -220,15 +254,26 @@ def _room_schema(defaults: dict[str, Any]) -> vol.Schema:
     )
 
 
+def _validate_room(user_input: dict[str, Any], nest_room_taken: bool) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if user_input.get(CONF_NEST_ROOM) and nest_room_taken:
+        errors[CONF_NEST_ROOM] = "nest_room_taken"
+    for key in (CONF_PROGRAM_PREFIX + day for day in WEEKDAYS):
+        try:
+            parse_program(user_input.get(key))
+        except TimetableError:
+            errors[key] = "invalid_program"
+    return errors
+
+
 class RoomSubentryFlow(ConfigSubentryFlow):
     """Add or change a room."""
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            if user_input.get(CONF_NEST_ROOM) and self._other_nest_room(None):
-                errors[CONF_NEST_ROOM] = "nest_room_taken"
-            else:
+            errors = _validate_room(user_input, self._other_nest_room(None))
+            if not errors:
                 return self.async_create_entry(title=user_input[CONF_NAME], data=user_input)
         return self.async_show_form(
             step_id="user", data_schema=_room_schema(user_input or {}), errors=errors
@@ -240,9 +285,8 @@ class RoomSubentryFlow(ConfigSubentryFlow):
         subentry = self._get_reconfigure_subentry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            if user_input.get(CONF_NEST_ROOM) and self._other_nest_room(subentry.subentry_id):
-                errors[CONF_NEST_ROOM] = "nest_room_taken"
-            else:
+            errors = _validate_room(user_input, self._other_nest_room(subentry.subentry_id))
+            if not errors:
                 return self.async_update_and_abort(
                     self._get_entry(),
                     subentry,

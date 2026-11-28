@@ -17,11 +17,20 @@ CONF_IDLE_SETPOINT = "idle_setpoint"
 CONF_CALL_OFFSET = "call_offset"
 CONF_MAX_SETPOINT = "max_setpoint"
 CONF_MIN_NEST_INTERVAL = "min_nest_interval"
+CONF_OCCUPANT_DISTANCES = "occupant_distance_sensors"
+CONF_TRAVEL_SPEED = "travel_speed_mph"
+CONF_TRAVEL_MARGIN = "travel_margin"
 
 DEFAULT_IDLE_SETPOINT = 15.0
 DEFAULT_CALL_OFFSET = 1.0
 DEFAULT_MAX_SETPOINT = 24.0
 DEFAULT_MIN_NEST_INTERVAL = 5  # minutes between Nest changes
+DEFAULT_TRAVEL_SPEED = 30  # mph, average door to door
+DEFAULT_TRAVEL_MARGIN = 30  # minutes: time to notice you are heading home + be warm early
+
+# Away: nobody nearer home than this for this long.
+HOME_RADIUS_KM = 0.2
+AWAY_DELAY = timedelta(minutes=15)
 
 # Room subentry
 CONF_NAME = "name"
@@ -30,6 +39,7 @@ CONF_TRVS = "trvs"
 CONF_TRV_EXTERNAL_TEMP = "trv_external_temperature"
 CONF_OPENINGS = "opening_sensors"
 CONF_SCHEDULE = "schedule"
+CONF_PROGRAM_PREFIX = "program_"  # program_mon ... program_sun
 CONF_COMFORT = "comfort_temp"
 CONF_ECO = "eco_temp"
 CONF_AREA_M2 = "floor_area"

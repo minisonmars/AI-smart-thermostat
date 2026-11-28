@@ -96,7 +96,7 @@ ROOM_SENSORS = (
         suggested_display_precision=0,
         entity_category=EntityCategory.DIAGNOSTIC,
         value=lambda r: (
-            r.model.heat_loss_w_per_k(r.radiator_watts) * (r.comfort_temp - DESIGN_OUTDOOR_TEMP)
+            r.model.heat_loss_w_per_k(r.radiator_watts) * (r.warmest_target - DESIGN_OUTDOOR_TEMP)
             if r.radiator_watts
             else None
         ),
@@ -117,6 +117,12 @@ HOUSE_SENSORS = (
         device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         value=lambda h: h.nest_setpoint,
+    ),
+    HouseSensorDescription(
+        key="away_recovery",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value=lambda h: h.away_minutes,
     ),
 )
 

@@ -15,10 +15,16 @@
           "idle_setpoint": "Thermostat setpoint when nothing needs heat",
           "call_offset": "How far above its own reading to set the thermostat to call for heat",
           "max_setpoint": "Highest setpoint ever sent to the thermostat",
-          "min_nest_interval": "Minimum minutes between thermostat changes"
+          "min_nest_interval": "Minimum minutes between thermostat changes",
+          "occupant_distance_sensors": "Distance from home, one per person",
+          "travel_speed_mph": "Average speed travelling home",
+          "travel_margin": "Travel margin"
         },
         "data_description": {
-          "call_offset": "Smaller keeps the boiler flow temperature lower, which is more efficient but heats more slowly."
+          "call_offset": "Smaller keeps the boiler flow temperature lower, which is more efficient but heats more slowly.",
+          "occupant_distance_sensors": "Optional. From the Proximity integration. When everyone has been out for 15 minutes, rooms cool down, but only as far as they can recover from before the nearest person could be home.",
+          "travel_speed_mph": "Used to turn distance into travel time.",
+          "travel_margin": "Taken off the travel time: time to notice someone is heading home, plus being warm before they arrive."
         }
       }
     }
@@ -31,7 +37,15 @@
           "idle_setpoint": "Thermostat setpoint when nothing needs heat",
           "call_offset": "How far above its own reading to set the thermostat to call for heat",
           "max_setpoint": "Highest setpoint ever sent to the thermostat",
-          "min_nest_interval": "Minimum minutes between thermostat changes"
+          "min_nest_interval": "Minimum minutes between thermostat changes",
+          "occupant_distance_sensors": "Distance from home, one per person",
+          "travel_speed_mph": "Average speed travelling home",
+          "travel_margin": "Travel margin"
+        },
+        "data_description": {
+          "occupant_distance_sensors": "Optional. From the Proximity integration. When everyone has been out for 15 minutes, rooms cool down, but only as far as they can recover from before the nearest person could be home.",
+          "travel_speed_mph": "Used to turn distance into travel time.",
+          "travel_margin": "Taken off the travel time: time to notice someone is heading home, plus being warm before they arrive."
         }
       }
     }
@@ -46,7 +60,8 @@
         "reconfigure_successful": "Room updated."
       },
       "error": {
-        "nest_room_taken": "Another room is already marked as the thermostat's room."
+        "nest_room_taken": "Another room is already marked as the thermostat's room.",
+        "invalid_program": "Write each step as a time and a temperature, like 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5 (24-hour clock, separated by commas)."
       },
       "step": {
         "user": {
@@ -58,7 +73,14 @@
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
-            "schedule": "Comfort schedule",
+            "program_mon": "Monday",
+            "program_tue": "Tuesday",
+            "program_wed": "Wednesday",
+            "program_thu": "Thursday",
+            "program_fri": "Friday",
+            "program_sat": "Saturday",
+            "program_sun": "Sunday",
+            "schedule": "Comfort schedule helper (if no day programmes)",
             "comfort_temp": "Comfort temperature",
             "eco_temp": "Eco temperature",
             "floor_area": "Floor area",
@@ -68,8 +90,10 @@
             "nest_in_this_room": "The boiler thermostat is in this room"
           },
           "data_description": {
+            "program_mon": "Like the Nest: from each time, aim for that temperature, e.g. 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5. The last step carries on overnight. It pre-heats so each warmer step is reached on time.",
+            "program_tue": "Leave a day blank to copy the day before it (so fill in Monday and Saturday only to get a weekday and weekend pattern).",
+            "schedule": "Optional. Used only if every day is blank: on = comfort temperature, off = eco temperature.",
             "trv_external_temperature": "For Sonoff TRVZB this is the 'External temperature input' number from Zigbee2MQTT. Also set the TRV's temperature sensor to external.",
-            "schedule": "A Home Assistant schedule helper. On means comfort. Without one the room is always at comfort.",
             "radiator_watts": "Leave empty if unknown."
           }
         },
@@ -81,7 +105,14 @@
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
-            "schedule": "Comfort schedule",
+            "program_mon": "Monday",
+            "program_tue": "Tuesday",
+            "program_wed": "Wednesday",
+            "program_thu": "Thursday",
+            "program_fri": "Friday",
+            "program_sat": "Saturday",
+            "program_sun": "Sunday",
+            "schedule": "Comfort schedule helper (if no day programmes)",
             "comfort_temp": "Comfort temperature",
             "eco_temp": "Eco temperature",
             "floor_area": "Floor area",
@@ -89,6 +120,11 @@
             "windows": "Number of windows",
             "external_doors": "Number of outside doors",
             "nest_in_this_room": "The boiler thermostat is in this room"
+          },
+          "data_description": {
+            "program_mon": "Like the Nest: from each time, aim for that temperature, e.g. 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5. The last step carries on overnight. It pre-heats so each warmer step is reached on time.",
+            "program_tue": "Leave a day blank to copy the day before it (so fill in Monday and Saturday only to get a weekday and weekend pattern).",
+            "schedule": "Optional. Used only if every day is blank: on = comfort temperature, off = eco temperature."
           }
         }
       }
@@ -96,36 +132,68 @@
   },
   "entity": {
     "number": {
-      "comfort_temp": { "name": "Comfort temperature" },
-      "eco_temp": { "name": "Eco temperature" }
+      "comfort_temp": {
+        "name": "Comfort temperature"
+      },
+      "eco_temp": {
+        "name": "Eco temperature"
+      }
     },
     "sensor": {
-      "nest_setpoint": { "name": "Thermostat setpoint" },
-      "target": { "name": "Target temperature" },
+      "nest_setpoint": {
+        "name": "Thermostat setpoint"
+      },
+      "target": {
+        "name": "Target temperature"
+      },
       "mode": {
         "name": "Mode",
         "state": {
           "comfort": "Comfort",
           "eco": "Eco",
+          "scheduled": "Following programme",
           "preheat": "Pre-heating",
           "window_open": "Window open",
-          "off": "Off"
+          "off": "Off",
+          "away": "Away"
         }
       },
       "heat_demand": {
         "name": "Heat demand",
-        "state": { "on": "Calling for heat", "off": "Satisfied" }
+        "state": {
+          "on": "Calling for heat",
+          "off": "Satisfied"
+        }
       },
-      "preheat_time": { "name": "Time to reach comfort" },
-      "heat_up_rate": { "name": "Learned heat-up rate" },
-      "heat_loss": { "name": "Learned heat loss" },
-      "heat_loss_w_per_k": { "name": "Learned heat loss per degree" },
-      "design_heat_load": { "name": "Heat needed on a cold day" },
-      "model_confidence": { "name": "Model confidence" }
+      "preheat_time": {
+        "name": "Time to reach next target"
+      },
+      "heat_up_rate": {
+        "name": "Learned heat-up rate"
+      },
+      "heat_loss": {
+        "name": "Learned heat loss"
+      },
+      "heat_loss_w_per_k": {
+        "name": "Learned heat loss per degree"
+      },
+      "design_heat_load": {
+        "name": "Heat needed on a cold day"
+      },
+      "model_confidence": {
+        "name": "Model confidence"
+      },
+      "away_recovery": {
+        "name": "Away recovery time"
+      }
     },
     "switch": {
-      "control": { "name": "AI control" },
-      "room_enabled": { "name": "Heating" }
+      "control": {
+        "name": "AI control"
+      },
+      "room_enabled": {
+        "name": "Heating"
+      }
     }
   }
 }

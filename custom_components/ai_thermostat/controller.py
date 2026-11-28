@@ -26,7 +26,9 @@ MAX_PREHEAT = timedelta(hours=3)
 class Mode(StrEnum):
     COMFORT = "comfort"
     ECO = "eco"
+    SCHEDULED = "scheduled"
     PREHEAT = "preheat"
+    AWAY = "away"
     WINDOW_OPEN = "window_open"
     OFF = "off"
 
@@ -36,15 +38,17 @@ class RoomInputs:
     now: datetime
     temperature: float | None
     outdoor: float
-    comfort_temp: float
-    eco_temp: float
-    schedule_on: bool
-    next_comfort_start: datetime | None
+    target: float  # what the schedule asks for right now
+    mode: Mode  # how to label that (comfort, eco or scheduled)
+    next_change: datetime | None  # when the schedule next changes
+    next_target: float | None  # ...and to what
     window_open_since: datetime | None
     falling_fast: bool
     was_demanding: bool
     typical_input: float  # usual heating input u when heating, 0..1
     enabled: bool = True
+    away_hours: float | None = None  # everyone out: hours of heating allowed to recover
+    away_floor: float | None = None  # never set back below this (the eco temperature)
 
 
 @dataclass
@@ -52,7 +56,7 @@ class RoomDecision:
     mode: Mode
     target: float
     demand: bool
-    preheat_minutes: float | None  # learned time needed to reach comfort
+    preheat_minutes: float | None  # learned time needed to reach the next warmer target
 
 
 def decide_room(inputs: RoomInputs, model: RoomModel) -> RoomDecision:
@@ -69,20 +73,24 @@ def decide_room(inputs: RoomInputs, model: RoomModel) -> RoomDecision:
     if window_open:
         return RoomDecision(Mode.WINDOW_OPEN, FROST_TEMP, _frost_demand(temp), None)
 
+    rising = inputs.next_target is not None and inputs.next_target > inputs.target
+    goal = inputs.next_target if rising else inputs.target
+
     preheat_minutes = None
     if temp is not None:
-        hours = model.hours_to_reach(
-            temp, inputs.comfort_temp, inputs.outdoor, max(0.1, inputs.typical_input)
-        )
+        hours = model.hours_to_reach(temp, goal, inputs.outdoor, max(0.1, inputs.typical_input))
         if math.isfinite(hours):
             preheat_minutes = round(hours * 60, 1)
 
-    if inputs.schedule_on:
-        mode, target = Mode.COMFORT, inputs.comfort_temp
-    elif _should_preheat(inputs, preheat_minutes):
-        mode, target = Mode.PREHEAT, inputs.comfort_temp
+    if rising and _should_preheat(inputs, preheat_minutes):
+        mode, target = Mode.PREHEAT, goal
     else:
-        mode, target = Mode.ECO, inputs.eco_temp
+        mode, target = inputs.mode, inputs.target
+
+    if inputs.away_hours is not None and inputs.away_floor is not None:
+        away = _away_target(inputs, model, target)
+        if away < target:
+            mode, target = Mode.AWAY, away
 
     if temp is None:
         # No reading: hold the target on the TRV but do not call the boiler.
@@ -96,16 +104,24 @@ def decide_room(inputs: RoomInputs, model: RoomModel) -> RoomDecision:
 
 
 def _should_preheat(inputs: RoomInputs, preheat_minutes: float | None) -> bool:
-    start = inputs.next_comfort_start
+    start = inputs.next_change
     if start is None or start <= inputs.now:
         return False
     if preheat_minutes is None:
-        # Cannot reach comfort at this input: start as early as allowed.
+        # Cannot reach the target at this input: start as early as allowed.
         lead = MAX_PREHEAT
     else:
         lead = timedelta(minutes=preheat_minutes) * PREHEAT_SAFETY + PREHEAT_MARGIN
         lead = min(lead, MAX_PREHEAT)
     return inputs.now >= start - lead
+
+
+def _away_target(inputs: RoomInputs, model: RoomModel, target: float) -> float:
+    """Let the room cool, but only as far as it can recover from in time."""
+    hours = inputs.away_hours / PREHEAT_SAFETY  # same safety factor as pre-heat
+    low = model.lowest_start(target, inputs.outdoor, max(0.1, inputs.typical_input), hours)
+    low = math.ceil(low * 10) / 10
+    return min(target, max(inputs.away_floor, low))
 
 
 def _frost_demand(temp: float | None) -> bool:

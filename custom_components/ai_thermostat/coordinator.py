@@ -27,13 +27,22 @@ from homeassistant.components.climate import (
     DOMAIN as CLIMATE_DOMAIN,
 )
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_TEMPERATURE,
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
+    UnitOfLength,
+)
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import DistanceConverter
 
 from .const import (
+    AWAY_DELAY,
     CONF_AREA_M2,
     CONF_CALL_OFFSET,
     CONF_COMFORT,
@@ -46,12 +55,16 @@ from .const import (
     CONF_NAME,
     CONF_NEST,
     CONF_NEST_ROOM,
+    CONF_OCCUPANT_DISTANCES,
     CONF_OPENINGS,
     CONF_OUTDOOR,
+    CONF_PROGRAM_PREFIX,
     CONF_RADIATOR_W,
     CONF_RETURN,
     CONF_SCHEDULE,
     CONF_TEMP_SENSOR,
+    CONF_TRAVEL_MARGIN,
+    CONF_TRAVEL_SPEED,
     CONF_TRV_EXTERNAL_TEMP,
     CONF_TRVS,
     CONF_WINDOWS,
@@ -59,13 +72,17 @@ from .const import (
     DEFAULT_IDLE_SETPOINT,
     DEFAULT_MAX_SETPOINT,
     DEFAULT_MIN_NEST_INTERVAL,
+    DEFAULT_TRAVEL_MARGIN,
+    DEFAULT_TRAVEL_SPEED,
     DOMAIN,
+    HOME_RADIUS_KM,
     STORAGE_VERSION,
     SUBENTRY_ROOM,
     UPDATE_INTERVAL,
 )
 from .controller import (
     BoilerInputs,
+    Mode,
     RoomDecision,
     RoomInputs,
     decide_nest_setpoint,
@@ -73,6 +90,7 @@ from .controller import (
     is_falling_fast,
 )
 from .model import RoomModel, SampleWindow, heating_input
+from .timetable import WEEKDAYS, Programmes, Step, TimetableError, parse_program, programme_state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,6 +129,22 @@ class RoomState:
         return float(value) if value else None
 
     @property
+    def warmest_target(self) -> float:
+        """Highest temperature this room is asked for, for the cold-day estimate."""
+        return max([self.comfort_temp] + [t for day in self.programmes for _, t in day])
+
+    @property
+    def programmes(self) -> list[list[Step]]:
+        """The typed-in programme for each weekday, Monday first."""
+        days = []
+        for name in WEEKDAYS:
+            try:
+                days.append(parse_program(self.config.get(CONF_PROGRAM_PREFIX + name)))
+            except TimetableError:  # rejected by the form, so not expected
+                days.append([])
+        return days
+
+    @property
     def is_nest_room(self) -> bool:
         return bool(self.config.get(CONF_NEST_ROOM))
 
@@ -124,6 +158,7 @@ class HouseData:
     boiler_firing: bool = False
     nest_setpoint: float | None = None
     control_enabled: bool = False
+    away_minutes: float | None = None  # everyone out: minutes allowed to recover
 
 
 class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
@@ -144,6 +179,7 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         )
         self.house = HouseData()
         self._last_nest_change: datetime | None = None
+        self._away_since: datetime | None = None
 
     # ----------------------------------------------------------------- setup
 
@@ -232,9 +268,11 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         flow = self._float_state(settings.get(CONF_FLOW))
         ret = self._float_state(settings.get(CONF_RETURN))
         outdoor = house.outdoor if house.outdoor is not None else 5.0
+        away_hours = self._away_hours(settings, now)
+        house.away_minutes = round(away_hours * 60) if away_hours is not None else None
 
         for room in house.rooms.values():
-            self._learn_and_decide(room, now, outdoor, house.boiler_firing, flow, ret)
+            self._learn_and_decide(room, now, outdoor, house.boiler_firing, flow, ret, away_hours)
 
         # Work out the Nest setpoint even when only observing, so it can be
         # compared with what the Nest is actually doing.
@@ -255,6 +293,7 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         firing: bool,
         flow: float | None,
         ret: float | None,
+        away_hours: float | None,
     ) -> None:
         cfg = room.config
         temp = self._float_state(cfg[CONF_TEMP_SENSOR])
@@ -277,22 +316,24 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         if u > 0:
             room.typical_input += TYPICAL_INPUT_SMOOTHING * (u - room.typical_input)
 
-        schedule_on, next_start = self._schedule(cfg.get(CONF_SCHEDULE))
+        target, mode, next_change, next_target = self._schedule(room, now)
         was_demanding = bool(room.decision and room.decision.demand)
         room.decision = decide_room(
             RoomInputs(
                 now=now,
                 temperature=temp,
                 outdoor=outdoor,
-                comfort_temp=room.comfort_temp,
-                eco_temp=room.eco_temp,
-                schedule_on=schedule_on,
-                next_comfort_start=next_start,
+                target=target,
+                mode=mode,
+                next_change=next_change,
+                next_target=next_target,
                 window_open_since=window_since,
                 falling_fast=falling_fast,
                 was_demanding=was_demanding,
                 typical_input=room.typical_input,
                 enabled=room.enabled,
+                away_hours=away_hours,
+                away_floor=room.eco_temp,
             ),
             room.model,
         )
@@ -419,21 +460,77 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         ]
         return min(opened) if opened else None
 
-    def _schedule(self, entity_id: str | None) -> tuple[bool, datetime | None]:
-        """Return (comfort now?, when comfort next starts)."""
-        if not entity_id:
-            return True, None  # no schedule: always comfort
+    def _away_hours(self, settings: dict[str, Any], now: datetime) -> float | None:
+        """Hours of heating allowed while everyone is out, or None if someone is in.
+
+        Based on how long the nearest person would take to get home, less a
+        margin for noticing they have set off and for being warm early. A
+        sensor that cannot be read counts as someone at home.
+        """
+        sensors = settings.get(CONF_OCCUPANT_DISTANCES) or []
+        nearest_km: float | None = None
+        for entity_id in sensors:
+            km = self._distance_km(entity_id)
+            if km is None or km <= HOME_RADIUS_KM:
+                nearest_km = None
+                break
+            nearest_km = km if nearest_km is None else min(nearest_km, km)
+        if nearest_km is None:
+            self._away_since = None
+            return None
+        if self._away_since is None:
+            self._away_since = now
+        if now - self._away_since < AWAY_DELAY:
+            return None
+        speed_kmh = DistanceConverter.convert(
+            float(settings.get(CONF_TRAVEL_SPEED, DEFAULT_TRAVEL_SPEED)),
+            UnitOfLength.MILES,
+            UnitOfLength.KILOMETERS,
+        )
+        margin = float(settings.get(CONF_TRAVEL_MARGIN, DEFAULT_TRAVEL_MARGIN)) / 60
+        return max(0.0, nearest_km / max(1.0, speed_kmh) - margin)
+
+    def _distance_km(self, entity_id: str) -> float | None:
         state = self.hass.states.get(entity_id)
-        if state is None:
-            return True, None
-        if state.state == STATE_ON:
-            return True, None
-        next_event = state.attributes.get("next_event")
+        value = _to_float(state.state) if state else None
+        if value is None:
+            return None
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT, UnitOfLength.KILOMETERS)
+        try:
+            return DistanceConverter.convert(value, unit, UnitOfLength.KILOMETERS)
+        except Exception:  # noqa: BLE001 - unknown unit: assume someone is home
+            return None
+
+    def _schedule(
+        self, room: RoomState, now: datetime
+    ) -> tuple[float, Mode, datetime | None, float | None]:
+        """Return (target now, mode, when it next changes, next target).
+
+        The room's own day programmes win if any are typed in;
+        otherwise a schedule helper switches between comfort and eco;
+        with neither, the room stays at comfort.
+        """
+        cfg = room.config
+        programmes = Programmes(room.programmes)
+        if not programmes.empty:
+            state = programme_state(dt_util.as_local(now), programmes)
+            if state is not None:
+                change = dt_util.as_utc(state.next_change) if state.next_change else None
+                return state.target, Mode.SCHEDULED, change, state.next_target
+
+        comfort = (room.comfort_temp, Mode.COMFORT, None, None)
+        entity_id = cfg.get(CONF_SCHEDULE)
+        if not entity_id:
+            return comfort
+        helper = self.hass.states.get(entity_id)
+        if helper is None or helper.state == STATE_ON:
+            return comfort
+        next_event = helper.attributes.get("next_event")
         if isinstance(next_event, str):
             next_event = dt_util.parse_datetime(next_event)
         if isinstance(next_event, datetime):
-            return False, dt_util.as_utc(next_event)
-        return False, None
+            return room.eco_temp, Mode.ECO, dt_util.as_utc(next_event), room.comfort_temp
+        return room.eco_temp, Mode.ECO, None, None
 
 
 def _to_float(value: Any) -> float | None:

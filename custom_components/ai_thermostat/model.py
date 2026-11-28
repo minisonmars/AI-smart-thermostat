@@ -163,6 +163,13 @@ class RoomModel:
             return math.inf
         return -math.log((target - t_eq) / (current - t_eq)) / self.k_loss
 
+    def lowest_start(self, target: float, outdoor: float, u: float, hours: float) -> float:
+        """Lowest temperature from which ``target`` can be reached in ``hours``."""
+        t_eq = self.equilibrium(outdoor, u)
+        if hours <= 0 or t_eq <= target + 0.05:
+            return target
+        return t_eq + (target - t_eq) * math.exp(self.k_loss * hours)
+
     def predict(self, current: float, outdoor: float, u: float, hours: float) -> float:
         """Room temperature after ``hours`` with constant input u."""
         t_eq = self.equilibrium(outdoor, u)
