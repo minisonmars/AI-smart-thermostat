@@ -32,6 +32,7 @@ from .entity import HouseEntity, RoomEntity
 @dataclass(frozen=True, kw_only=True)
 class RoomSensorDescription(SensorEntityDescription):
     value: Callable[[RoomState], Any]
+    exists: Callable[[RoomState], bool] = lambda r: True
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,6 +41,34 @@ class HouseSensorDescription(SensorEntityDescription):
 
 
 ROOM_SENSORS = (
+    RoomSensorDescription(
+        key="temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value=lambda r: r.temperature,
+        # Only worth a sensor of its own when it combines several.
+        exists=lambda r: len(r.temperature_sensors) > 1,
+    ),
+    RoomSensorDescription(
+        key="humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value=lambda r: r.humidity,
+        exists=lambda r: len(r.humidity_sensors) > 1,
+    ),
+    RoomSensorDescription(
+        key="dew_point",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value=lambda r: r.dew_point,
+        exists=lambda r: bool(r.humidity_sensors),
+    ),
     RoomSensorDescription(
         key="target",
         device_class=SensorDeviceClass.TEMPERATURE,
@@ -134,9 +163,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(HouseSensor(coordinator, d) for d in HOUSE_SENSORS)
-    for sub_id in coordinator.house.rooms:
+    for sub_id, room in coordinator.house.rooms.items():
         async_add_entities(
-            [RoomSensor(coordinator, sub_id, d) for d in ROOM_SENSORS],
+            [RoomSensor(coordinator, sub_id, d) for d in ROOM_SENSORS if d.exists(room)],
             config_subentry_id=sub_id,
         )
 

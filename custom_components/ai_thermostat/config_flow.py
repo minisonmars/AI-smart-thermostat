@@ -20,12 +20,14 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    COMBINE_OPTIONS,
     CONF_AREA_M2,
     CONF_CALL_OFFSET,
     CONF_COMFORT,
     CONF_ECO,
     CONF_EXTERNAL_DOORS,
     CONF_FLOW,
+    CONF_HUMIDITY_SENSORS,
     CONF_IDLE_SETPOINT,
     CONF_MAX_SETPOINT,
     CONF_MIN_NEST_INTERVAL,
@@ -39,6 +41,7 @@ from .const import (
     CONF_RADIATOR_W,
     CONF_RETURN,
     CONF_SCHEDULE,
+    CONF_TEMP_COMBINE,
     CONF_TEMP_SENSOR,
     CONF_TRAVEL_MARGIN,
     CONF_TRAVEL_SPEED,
@@ -46,6 +49,7 @@ from .const import (
     CONF_TRVS,
     CONF_WINDOWS,
     DEFAULT_CALL_OFFSET,
+    DEFAULT_COMBINE,
     DEFAULT_COMFORT,
     DEFAULT_ECO,
     DEFAULT_IDLE_SETPOINT,
@@ -56,6 +60,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_ROOM,
 )
+from .readings import sensor_list
 from .timetable import WEEKDAYS, TimetableError, parse_program
 
 
@@ -188,13 +193,30 @@ def _room_schema(defaults: dict[str, Any]) -> vol.Schema:
             return vol.Optional(key, description={"suggested_value": defaults[key]})
         return vol.Optional(key)
 
+    # Rooms set up before several sensors were allowed stored a single id.
+    temp_sensors = sensor_list(defaults.get(CONF_TEMP_SENSOR)) or vol.UNDEFINED
+
     return vol.Schema(
         {
             vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, vol.UNDEFINED)): str,
+            vol.Required(CONF_TEMP_SENSOR, default=temp_sensors): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="sensor", device_class="temperature", multiple=True
+                )
+            ),
             vol.Required(
-                CONF_TEMP_SENSOR, default=defaults.get(CONF_TEMP_SENSOR, vol.UNDEFINED)
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+                CONF_TEMP_COMBINE, default=defaults.get(CONF_TEMP_COMBINE, DEFAULT_COMBINE)
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=COMBINE_OPTIONS,
+                    translation_key=CONF_TEMP_COMBINE,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            opt(CONF_HUMIDITY_SENSORS): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="sensor", device_class="humidity", multiple=True
+                )
             ),
             opt(CONF_TRVS): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="climate", multiple=True)
@@ -256,6 +278,8 @@ def _room_schema(defaults: dict[str, Any]) -> vol.Schema:
 
 def _validate_room(user_input: dict[str, Any], nest_room_taken: bool) -> dict[str, str]:
     errors: dict[str, str] = {}
+    if not sensor_list(user_input.get(CONF_TEMP_SENSOR)):
+        errors[CONF_TEMP_SENSOR] = "no_temperature_sensor"
     if user_input.get(CONF_NEST_ROOM) and nest_room_taken:
         errors[CONF_NEST_ROOM] = "nest_room_taken"
     for key in (CONF_PROGRAM_PREFIX + day for day in WEEKDAYS):

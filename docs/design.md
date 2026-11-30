@@ -57,6 +57,18 @@ week or two of heating.
   the allowed time shrinks, so the rooms warm up on the way home. A distance
   sensor that cannot be read counts as someone at home. Phones only report
   location every few minutes, so the margin matters.
+* **Rooms with several sensors.** A space heated as one zone, such as a hall
+  and landing joined by an open stairwell, can have more than one
+  temperature sensor. By default the room temperature is their average,
+  which suits one space where warm air rises to the top; "coldest" instead
+  makes sure every part reaches the target, at the cost of the warmer part
+  overshooting. A sensor that cannot be read is left out. When the set of
+  sensors being read changes, the combined value jumps without the room
+  changing, so that run is not used for learning or open window detection.
+* **Humidity (optional).** Shown as humidity and dew point, to help spot
+  condensation and damp risk on cold walls. It does not change the heating:
+  at normal indoor humidity (40 to 65 %) its effect on how warm a room feels
+  is a few tenths of a degree, too small to act on with 0.1 °C sensors.
 * **Visibility.** The learned heat-up rate, heat loss and time to reach
   comfort are exposed as sensors, so you can see which rooms are leaky or
   under-radiatored.

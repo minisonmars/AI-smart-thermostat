@@ -43,12 +43,14 @@ from homeassistant.util.unit_conversion import DistanceConverter
 
 from .const import (
     AWAY_DELAY,
+    COMBINE_AVERAGE,
     CONF_AREA_M2,
     CONF_CALL_OFFSET,
     CONF_COMFORT,
     CONF_ECO,
     CONF_EXTERNAL_DOORS,
     CONF_FLOW,
+    CONF_HUMIDITY_SENSORS,
     CONF_IDLE_SETPOINT,
     CONF_MAX_SETPOINT,
     CONF_MIN_NEST_INTERVAL,
@@ -62,6 +64,7 @@ from .const import (
     CONF_RADIATOR_W,
     CONF_RETURN,
     CONF_SCHEDULE,
+    CONF_TEMP_COMBINE,
     CONF_TEMP_SENSOR,
     CONF_TRAVEL_MARGIN,
     CONF_TRAVEL_SPEED,
@@ -90,6 +93,7 @@ from .controller import (
     is_falling_fast,
 )
 from .model import RoomModel, SampleWindow, heating_input
+from .readings import combine, dew_point, sensor_list
 from .timetable import WEEKDAYS, Programmes, Step, TimetableError, parse_program, programme_state
 
 _LOGGER = logging.getLogger(__name__)
@@ -118,6 +122,9 @@ class RoomState:
     decision: RoomDecision | None = None
     temperature: float | None = None
     heating_input: float = 0.0
+    sensors_read: frozenset[str] = frozenset()  # temperature sensors read last run
+    humidity: float | None = None
+    dew_point: float | None = None
 
     @property
     def name(self) -> str:
@@ -147,6 +154,14 @@ class RoomState:
     @property
     def is_nest_room(self) -> bool:
         return bool(self.config.get(CONF_NEST_ROOM))
+
+    @property
+    def temperature_sensors(self) -> list[str]:
+        return sensor_list(self.config.get(CONF_TEMP_SENSOR))
+
+    @property
+    def humidity_sensors(self) -> list[str]:
+        return sensor_list(self.config.get(CONF_HUMIDITY_SENSORS))
 
 
 @dataclass
@@ -296,20 +311,35 @@ class AiThermostatCoordinator(DataUpdateCoordinator[HouseData]):
         away_hours: float | None,
     ) -> None:
         cfg = room.config
-        temp = self._float_state(cfg[CONF_TEMP_SENSOR])
+        readings = {e: self._float_state(e) for e in room.temperature_sensors}
+        temp = combine(readings.values(), cfg.get(CONF_TEMP_COMBINE))
+        sensors_read = frozenset(e for e, v in readings.items() if v is not None)
+        # With several sensors, one dropping out (or coming back) moves the
+        # combined reading without the room changing. Do not mistake that for
+        # an open window, or learn from it.
+        sensors_changed = bool(room.sensors_read) and sensors_read != room.sensors_read
+        room.sensors_read = sensors_read
+        room.humidity = combine(
+            (self._float_state(e) for e in room.humidity_sensors), COMBINE_AVERAGE
+        )
+        room.dew_point = dew_point(temp, room.humidity)
         valve_open = self._any_trv_heating(cfg.get(CONF_TRVS) or [])
         u = heating_input(firing, valve_open, flow, ret, temp) if temp is not None else 0.0
         window_since = self._opened_since(cfg.get(CONF_OPENINGS) or [])
 
         minutes = (now - room.last_time).total_seconds() / 60 if room.last_time else 0.0
         # Only judge the drop over a normal-length interval, not a quick extra run.
-        if minutes >= 3 and is_falling_fast(room.last_temp, temp, minutes, room.last_input > 0):
+        if (
+            minutes >= 3
+            and not sensors_changed
+            and is_falling_fast(room.last_temp, temp, minutes, room.last_input > 0)
+        ):
             room.suspected_open_until = now + SUSPECTED_OPEN_HOLD
         falling_fast = bool(room.suspected_open_until and now < room.suspected_open_until)
 
         # Learn from what happened since the last run, using the heating input
         # that applied during it. Open windows would teach it the wrong thing.
-        if window_since is not None or falling_fast:
+        if window_since is not None or falling_fast or sensors_changed:
             room.window.reset(temp)
         else:
             room.window.add(room.model, temp, room.last_input, outdoor, minutes / 60)
