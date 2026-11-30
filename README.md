@@ -57,7 +57,9 @@ Then restart Home Assistant.
    also pick each person's *distance* sensor from the Proximity integration;
    this can be added later under **Configure**.
 2. On the integration's page, choose **Add room** for each room. Pick its
-   temperature sensor and, if it has them, its TRVs, the TRVs' external
+   temperature sensor (or several, for a space heated as one zone such as a
+   hall and landing; they are averaged by default, or you can choose to
+   follow the coldest) and, if it has them, its TRVs, the TRVs' external
    temperature inputs and its window and door sensors. Type a programme
    for each day the way the Nest shows it: from each time, the temperature to
    aim for, for example `06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5`. The
@@ -77,7 +79,10 @@ House: `switch.…_ai_control`, `sensor.…_thermostat_setpoint`,
 
 Per room: comfort and eco temperature numbers, a heating on/off switch,
 and sensors for target, mode, heat demand, time to reach the next target, learned
-heat-up rate, learned heat loss and model confidence.
+heat-up rate, learned heat loss and model confidence. A room with more than
+one temperature sensor also gets a *Room temperature* sensor showing the
+combined reading. A room given humidity sensors gets a *Dew point* sensor
+(and a combined *Humidity* sensor if it has more than one).
 
 ## Development
 

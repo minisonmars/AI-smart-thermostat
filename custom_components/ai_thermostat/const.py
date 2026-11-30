@@ -34,7 +34,9 @@ AWAY_DELAY = timedelta(minutes=15)
 
 # Room subentry
 CONF_NAME = "name"
-CONF_TEMP_SENSOR = "temperature_sensor"
+CONF_TEMP_SENSOR = "temperature_sensor"  # one entity id, or a list of them
+CONF_TEMP_COMBINE = "temperature_combine"
+CONF_HUMIDITY_SENSORS = "humidity_sensors"
 CONF_TRVS = "trvs"
 CONF_TRV_EXTERNAL_TEMP = "trv_external_temperature"
 CONF_OPENINGS = "opening_sensors"
@@ -50,6 +52,12 @@ CONF_NEST_ROOM = "nest_in_this_room"
 
 DEFAULT_COMFORT = 20.0
 DEFAULT_ECO = 16.0
+
+# How a room with more than one temperature sensor turns them into one reading.
+COMBINE_AVERAGE = "average"
+COMBINE_COLDEST = "coldest"
+COMBINE_OPTIONS = [COMBINE_AVERAGE, COMBINE_COLDEST]
+DEFAULT_COMBINE = COMBINE_AVERAGE
 
 # Outdoor temperature used for the "heat needed on a cold day" estimate.
 # About -3 degC is a common UK design figure for southern/eastern England.

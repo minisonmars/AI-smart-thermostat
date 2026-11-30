@@ -31,6 +31,9 @@ ROOM = {
     "nest_in_this_room": False,
 }
 
+# What the room form sends: the sensor picker always gives a list.
+ROOM_FORM = {**ROOM, "temperature_sensor": ["sensor.bedroom_temp"]}
+
 
 def set_states(hass: HomeAssistant, bedroom: float = 17.0) -> None:
     hass.states.async_set(
@@ -59,7 +62,7 @@ async def test_config_flow_creates_entry_and_room(hass: HomeAssistant) -> None:
         (entry.entry_id, "room"), context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] is FlowResultType.FORM
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], ROOM)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], ROOM_FORM)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert len(entry.subentries) == 1
 
@@ -242,7 +245,109 @@ async def test_room_form_rejects_bad_programme(hass: HomeAssistant) -> None:
         (entry.entry_id, "room"), context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {**ROOM, "program_thu": "6 till 8"}
+        result["flow_id"], {**ROOM_FORM, "program_thu": "6 till 8"}
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"program_thu": "invalid_program"}
+
+
+HALL_LANDING = {
+    **ROOM,
+    "name": "Hall and landing",
+    "temperature_sensor": ["sensor.hall_temp", "sensor.landing_temp"],
+    "temperature_combine": "average",
+    "humidity_sensors": ["sensor.hall_humidity", "sensor.landing_humidity"],
+    "trvs": [],
+    "trv_external_temperature": [],
+}
+
+
+async def test_room_with_two_sensors(hass: HomeAssistant, freezer) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    set_states(hass)
+    hass.states.async_set("sensor.hall_temp", "18.0")
+    hass.states.async_set("sensor.landing_temp", "19.0")
+    hass.states.async_set("sensor.hall_humidity", "60")
+    hass.states.async_set("sensor.landing_humidity", "64")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(
+                data=HALL_LANDING, subentry_type="room", title="Hall and landing", unique_id=None
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    prefix = "sensor.hall_and_landing_heating_"
+    assert float(hass.states.get(prefix + "room_temperature").state) == 18.5
+    assert float(hass.states.get(prefix + "humidity").state) == 62.0
+    assert 10.5 < float(hass.states.get(prefix + "dew_point").state) < 11.5
+
+    # The warmer sensor drops out: the reading falls 0.5 degC in 5 minutes,
+    # which would look like an open window if it were the room cooling.
+    hass.states.async_set("sensor.landing_temp", "unavailable")
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(prefix + "room_temperature").state) == 18.0
+    assert hass.states.get(prefix + "mode").state == "comfort"
+
+
+async def test_coldest_sensor(hass: HomeAssistant) -> None:
+    set_states(hass)
+    hass.states.async_set("sensor.hall_temp", "18.0")
+    hass.states.async_set("sensor.landing_temp", "19.0")
+    room = {**HALL_LANDING, "temperature_combine": "coldest", "humidity_sensors": []}
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(
+                data=room, subentry_type="room", title="Hall and landing", unique_id=None
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert float(hass.states.get("sensor.hall_and_landing_heating_room_temperature").state) == 18.0
+    # No humidity sensors, so no humidity or dew point entities.
+    assert hass.states.get("sensor.hall_and_landing_heating_dew_point") is None
+
+
+async def test_room_form_takes_several_sensors(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=HOUSE)
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "room"), context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], HALL_LANDING)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    sub = next(iter(entry.subentries.values()))
+    assert sub.data["temperature_sensor"] == ["sensor.hall_temp", "sensor.landing_temp"]
+
+
+async def test_old_room_can_add_a_second_sensor(hass: HomeAssistant) -> None:
+    """A room saved with one sensor (a plain id) opens and saves in the new form."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=HOUSE,
+        subentries_data=[
+            ConfigSubentryData(data=ROOM, subentry_type="room", title="Bedroom", unique_id=None)
+        ],
+    )
+    entry.add_to_hass(hass)
+    sub_id = next(iter(entry.subentries))
+    result = await entry.start_subentry_reconfigure_flow(hass, sub_id)
+    assert result["type"] is FlowResultType.FORM
+    sensors = ["sensor.bedroom_temp", "sensor.bedroom_temp_2"]
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**ROOM, "temperature_sensor": sensors}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert entry.subentries[sub_id].data["temperature_sensor"] == sensors

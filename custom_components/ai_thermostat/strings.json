@@ -61,7 +61,8 @@
       },
       "error": {
         "nest_room_taken": "Another room is already marked as the thermostat's room.",
-        "invalid_program": "Write each step as a time and a temperature, like 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5 (24-hour clock, separated by commas)."
+        "invalid_program": "Write each step as a time and a temperature, like 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5 (24-hour clock, separated by commas).",
+        "no_temperature_sensor": "Pick at least one temperature sensor."
       },
       "step": {
         "user": {
@@ -69,7 +70,9 @@
           "description": "Sizes and radiator output only give the model a starting guess. It learns the real values within a week or two.",
           "data": {
             "name": "Room name",
-            "temperature_sensor": "Room temperature sensor",
+            "temperature_sensor": "Room temperature sensors",
+            "temperature_combine": "With more than one sensor, use",
+            "humidity_sensors": "Humidity sensors",
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
@@ -90,6 +93,9 @@
             "nest_in_this_room": "The boiler thermostat is in this room"
           },
           "data_description": {
+            "temperature_sensor": "Pick more than one for a space heated as one zone, such as a hall and landing joined by the stairs. A sensor that stops reporting is left out until it comes back.",
+            "temperature_combine": "Average suits one open space where the top is warmer than the bottom. Coldest makes sure every part reaches the target, but the warmer part will overshoot.",
+            "humidity_sensors": "Optional. Shown as the room's humidity and dew point, to spot condensation and damp risk. It does not change the heating.",
             "program_mon": "Like the Nest: from each time, aim for that temperature, e.g. 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5. The last step carries on overnight. It pre-heats so each warmer step is reached on time.",
             "program_tue": "Leave a day blank to copy the day before it (so fill in Monday and Saturday only to get a weekday and weekend pattern).",
             "schedule": "Optional. Used only if every day is blank: on = comfort temperature, off = eco temperature.",
@@ -101,7 +107,9 @@
           "title": "Change room",
           "data": {
             "name": "Room name",
-            "temperature_sensor": "Room temperature sensor",
+            "temperature_sensor": "Room temperature sensors",
+            "temperature_combine": "With more than one sensor, use",
+            "humidity_sensors": "Humidity sensors",
             "trvs": "Radiator valves (TRVs)",
             "trv_external_temperature": "TRV external temperature inputs",
             "opening_sensors": "Window and door sensors",
@@ -122,6 +130,9 @@
             "nest_in_this_room": "The boiler thermostat is in this room"
           },
           "data_description": {
+            "temperature_sensor": "Pick more than one for a space heated as one zone, such as a hall and landing joined by the stairs. A sensor that stops reporting is left out until it comes back.",
+            "temperature_combine": "Average suits one open space where the top is warmer than the bottom. Coldest makes sure every part reaches the target, but the warmer part will overshoot.",
+            "humidity_sensors": "Optional. Shown as the room's humidity and dew point, to spot condensation and damp risk. It does not change the heating.",
             "program_mon": "Like the Nest: from each time, aim for that temperature, e.g. 06:00 22.5, 08:00 21, 17:00 22.5, 21:30 20.5. The last step carries on overnight. It pre-heats so each warmer step is reached on time.",
             "program_tue": "Leave a day blank to copy the day before it (so fill in Monday and Saturday only to get a weekday and weekend pattern).",
             "schedule": "Optional. Used only if every day is blank: on = comfort temperature, off = eco temperature."
@@ -140,6 +151,15 @@
       }
     },
     "sensor": {
+      "temperature": {
+        "name": "Room temperature"
+      },
+      "humidity": {
+        "name": "Humidity"
+      },
+      "dew_point": {
+        "name": "Dew point"
+      },
       "nest_setpoint": {
         "name": "Thermostat setpoint"
       },
@@ -193,6 +213,14 @@
       },
       "room_enabled": {
         "name": "Heating"
+      }
+    }
+  },
+  "selector": {
+    "temperature_combine": {
+      "options": {
+        "average": "Average of the sensors",
+        "coldest": "Coldest sensor"
       }
     }
   }
